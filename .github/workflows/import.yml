@@ -22,11 +22,7 @@ jobs:
       - name: Download project archive
         run: |
           set -euo pipefail
-          curl -sS -m 60 -o /tmp/page.html "https://tmpfiles.org/dl/wAAupTt0n0WO/pb-full.tgz"
-          LINK=$(grep -oE 'https://tmpfiles\.org/dl/[^"'\'' ]*/wAAupTt0n0WO/pb-full\.tgz' /tmp/page.html | head -1 || true)
-          echo "Signed link found: ${LINK:+yes}"
-          if [ -z "$LINK" ]; then LINK="https://tmpfiles.org/dl/wAAupTt0n0WO/pb-full.tgz"; fi
-          curl -fsSL -m 120 -A "Mozilla/5.0" -o /tmp/pb.tgz "$LINK"
+          curl -fsSL --retry 5 --retry-delay 3 -m 180 -o /tmp/pb.tgz "https://filebin.net/pbwildlandsimport2026x/pb-full.tgz"
           echo "09267152bd12d46c2ec0ca0b62e87543dc7f986fcbc3faff91152cc35aa880b4  /tmp/pb.tgz" | sha256sum -c -
           tar -xzf /tmp/pb.tgz -C .
           ls -la
