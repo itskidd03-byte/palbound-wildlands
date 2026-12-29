@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PALBOUND: WILDLANDS — Original Asset Library</title>
+<style>
+  :root { --ink:#eaf6ff; --muted:#93aec2; --cyan:#5fe3ff; --gold:#ffcf5c; --green:#69e08f; --line:rgba(140,205,235,.18); }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:#07131f; color:var(--ink); font-family:'Nunito','Trebuchet MS','Segoe UI',system-ui,sans-serif; font-weight:700; line-height:1.55; }
+  a { color:var(--cyan); }
+  .wrap { width:min(1120px, 92vw); margin:0 auto; }
+  header.hero { position:relative; overflow:hidden; border-bottom:1px solid var(--line); background:linear-gradient(120deg,#081a2b,#0e3247 55%,#17495a); }
+  header.hero img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; opacity:.55; }
+  header.hero .shade { position:absolute; inset:0; background:linear-gradient(90deg,rgba(4,14,24,.93) 0%,rgba(4,14,24,.55) 48%,rgba(4,14,24,.1) 100%); }
+  header.hero .inner { position:relative; padding:56px 0 46px; }
+  .badge { display:inline-block; padding:5px 12px; border-radius:999px; background:rgba(95,227,255,.14); border:1px solid rgba(95,227,255,.5); color:var(--cyan); font-size:11px; font-weight:900; letter-spacing:.18em; }
+  h1 { margin:12px 0 8px; font-family:'Bungee','Arial Black',Impact,sans-serif; font-weight:400; font-size:clamp(28px,5vw,52px); line-height:1; letter-spacing:.02em; text-shadow:0 4px 0 #0d3145; }
+  h1 span { color:var(--gold); display:block; font-size:.55em; letter-spacing:.14em; margin-top:8px; text-shadow:0 3px 0 #3a2a08; }
+  header.hero p { max-width:600px; color:#d3e8f5; font-size:15px; margin:10px 0 18px; }
+  .cta { display:flex; flex-wrap:wrap; gap:8px; }
+  .btn { display:inline-flex; align-items:center; gap:6px; padding:.65em 1.05em; border-radius:11px; border:1px solid var(--line); background:rgba(10,28,44,.85); color:var(--ink); font-weight:900; font-size:13px; text-decoration:none; }
+  .btn:hover { border-color:rgba(95,227,255,.55); filter:brightness(1.15); }
+  .btn.primary { background:linear-gradient(180deg,#63e3f8,#22a9c8); color:#04202a; border-color:rgba(190,248,255,.6); }
+  .btn.gold { background:linear-gradient(180deg,#ffd56b,#e8a93a); color:#3a2504; border-color:rgba(255,235,180,.6); }
+  main { padding:34px 0 60px; }
+  section { margin-bottom:38px; }
+  h2 { font-family:'Bungee','Arial Black',Impact,sans-serif; font-weight:400; font-size:clamp(18px,2.6vw,26px); letter-spacing:.03em; margin:0 0 4px; }
+  h2 + .lead { color:var(--muted); font-size:13px; margin:0 0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:16px; }
+  .card { background:linear-gradient(165deg,rgba(255,255,255,.055),rgba(255,255,255,.02)); border:1px solid var(--line); border-radius:18px; overflow:hidden; display:flex; flex-direction:column; }
+  .card img { display:block; width:100%; aspect-ratio:16/10; object-fit:cover; background:#0b1e2e; }
+  .card .body { padding:13px 15px 15px; display:flex; flex-direction:column; gap:7px; flex:1; }
+  .card h3 { margin:0; font-size:16px; font-weight:900; }
+  .card p { margin:0; color:#b6d1e2; font-size:12.5px; flex:1; }
+  .tags { display:flex; flex-wrap:wrap; gap:5px; }
+  .tag { font-size:10px; font-weight:900; padding:3px 8px; border-radius:999px; background:rgba(95,227,255,.1); border:1px solid rgba(95,227,255,.28); color:#c4f0ff; }
+  .tag.gold { background:rgba(255,207,92,.12); border-color:rgba(255,207,92,.35); color:#ffe6ac; }
+  .tag.green { background:rgba(105,224,143,.1); border-color:rgba(105,224,143,.3); color:#c9f5d8; }
+  .dl { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .dl a { font-size:11.5px; padding:.45em .8em; border-radius:9px; background:rgba(10,28,44,.8); border:1px solid var(--line); text-decoration:none; font-weight:900; }
+  .dl a:hover { border-color:rgba(95,227,255,.6); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:14px; overflow:hidden; display:block; overflow-x:auto; }
+  th, td { text-align:left; padding:9px 11px; border-bottom:1px solid rgba(140,205,235,.1); vertical-align:top; }
+  th { font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--cyan); background:rgba(95,227,255,.06); white-space:nowrap; }
+  tr:last-child td { border-bottom:none; }
+  .note { padding:11px 14px; border-left:3px solid var(--gold); background:rgba(255,207,92,.07); border-radius:12px; font-size:12.5px; color:#e6dcc0; margin:14px 0; }
+  .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; }
+  .panel { background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:16px; padding:14px 16px; }
+  .panel h3 { margin:0 0 6px; font-size:14px; color:#fff; }
+  .panel ul { margin:0; padding-left:18px; font-size:12.5px; color:#bcd6e6; }
+  .panel li { margin-bottom:4px; }
+  code { background:rgba(255,255,255,.08); padding:1px 5px; border-radius:5px; font-size:11.5px; color:#bfefff; }
+  footer { border-top:1px solid var(--line); padding:22px 0 34px; color:var(--muted); font-size:12px; }
+  footer a { font-weight:800; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <img src="./assets/hero.svg" alt="" />
+  <div class="shade"></div>
+  <div class="wrap inner">
+    <span class="badge">ORIGINAL ASSET LIBRARY</span>
+    <h1>PALBOUND<span>WILDLANDS</span></h1>
+    <p>Every 3D model, texture tile, icon, sound and illustration in the game is generated by original code or handcrafted vector art. Nothing here is imported from a third-party pack. Use this page as the graphics and asset library for the project.</p>
+    <div class="cta">
+      <a class="btn primary" href="./index.html">▶ Play PALBOUND</a>
+      <a class="btn gold" href="https://github.com/itskidd03-byte/palbound-wildlands" target="_blank" rel="noopener">Source on GitHub ↗</a>
+      <a class="btn" href="#reference">Reference packs &amp; licenses</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="art">
+    <h2>Hero &amp; UI art</h2>
+    <p class="lead">Original SVG illustrations drawn for this project. Free to download and reuse inside PALBOUND projects.</p>
+    <div class="grid">
+      <div class="card">
+        <img src="./assets/hero.svg" alt="Palbound Wildlands hero" loading="lazy" />
+        <div class="body">
+          <h3>Wildlands Hero Key Art</h3>
+          <p>Sunrise over the voxel Wildlands: floating islands, a Palbox crystal tower, mountains, ocean and two Pals on the cliff.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">1600 × 900</span><span class="tag green">Original</span></div>
+          <div class="dl"><a href="./assets/hero.svg" download>Download SVG</a><a href="./assets/hero.svg" target="_blank" rel="noopener">Open full size ↗</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/palbound-logo.svg" alt="Palbound Wildlands logo" loading="lazy" style="object-fit:contain;background:#0a2032;padding:18px" />
+        <div class="body">
+          <h3>Palbound Logo Badge</h3>
+          <p>Crystal-paw emblem and wordmark used for the favicon, loading screen and library header.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">640 × 200</span><span class="tag green">Original</span></div>
+          <div class="dl"><a href="./assets/palbound-logo.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/card-pals.svg" alt="Pal creature artwork" loading="lazy" />
+        <div class="body">
+          <h3>Pal Creatures Showcase</h3>
+          <p>Three of twelve low-poly archetypes (fox, round bird, rock golem) plus a Pal Sphere. The game builds every one of its 180 Pals from these modular 3D archetypes.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">800 × 500</span><span class="tag">180 Pals · 12 archetypes</span></div>
+          <div class="dl"><a href="./assets/card-pals.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/card-blocks.svg" alt="Voxel block tiles" loading="lazy" />
+        <div class="body">
+          <h3>Voxel Block Tiles</h3>
+          <p>Isometric previews of the 56 block types and the procedural 64-tile texture atlas generated at runtime on a canvas.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">800 × 500</span><span class="tag gold">56 block types</span></div>
+          <div class="dl"><a href="./assets/card-blocks.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/card-base.svg" alt="Palbox base" loading="lazy" />
+        <div class="body">
+          <h3>Palbox Base &amp; Automation</h3>
+          <p>Palbox, farm plot, furnace, turret, watchtower, spike traps, walls and a working Pal — all built as live Three.js models in <code>src/structures.ts</code>.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">800 × 500</span><span class="tag gold">29+ structures</span></div>
+          <div class="dl"><a href="./assets/card-base.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/card-biomes.svg" alt="Wildlands biomes" loading="lazy" />
+        <div class="body">
+          <h3>Twelve Biomes</h3>
+          <p>Forests, plains, pine highlands, jungle, desert, swamp, tundra, mountains, volcanic Cinderpeak, coasts, ocean and windy highlands on one seamless 256 × 256 map.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">800 × 500</span><span class="tag">12 biomes</span></div>
+          <div class="dl"><a href="./assets/card-biomes.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+      <div class="card">
+        <img src="./assets/card-combat.svg" alt="Night raid combat" loading="lazy" />
+        <div class="body">
+          <h3>Night Survival &amp; Raids</h3>
+          <p>Zombies, runners, armored, poison, explosive, giant, skeleton, spider, cave ghoul and boss undead against your Pal companion and turret line.</p>
+          <div class="tags"><span class="tag">SVG</span><span class="tag">800 × 500</span><span class="tag gold">10 undead types</span></div>
+          <div class="dl"><a href="./assets/card-combat.svg" download>Download SVG</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="runtime">
+    <h2>In-engine assets (procedural)</h2>
+    <p class="lead">These assets are not image files — they are generated by the game's TypeScript modules at load time, so they stay tiny and adapt to every Pal, biome and tier.</p>
+    <table>
+      <thead><tr><th>Asset family</th><th>Where it lives</th><th>What it produces</th></tr></thead>
+      <tbody>
+        <tr><td><b>Pal 3D models</b></td><td><code>src/models.ts</code> · <code>src/paldata.ts</code></td><td>12 low-poly archetypes (critter, vulpine, avian, golem, serpent, sprite, brute, aqua, insect, dragon, deer, simian) × 15 two-element combinations = 180 species. Each has palette variants, hover/wing/arm rigs and idle, walk, work and attack animation tracks.</td></tr>
+        <tr><td><b>Zombie &amp; boss models</b></td><td><code>src/models.ts</code></td><td>Ten animated undead builders: standard, fast, armored, poison, explosive, giant, cave ghoul, skeleton, cave spider and raid boss.</td></tr>
+        <tr><td><b>Structure models</b></td><td><code>src/structures.ts</code></td><td>Palbox, workbench, cutter, furnace, smelter, anvil, sawmill, cooking, chemistry, medicine, Pal gear, assembler, bed, feed box, farm plot, mining/logging station, generator, cooler, warehouse, healing station, breeding facility, incubator, training dummy, turret, spike trap, watchtower, torch, campfire and loot caches.</td></tr>
+        <tr><td><b>Voxel textures</b></td><td><code>src/textures.ts</code></td><td>A 64-tile procedural atlas (canvas-painted, nearest filtered), opaque/emissive/water materials and an animated translucent water shader.</td></tr>
+        <tr><td><b>Voxel world</b></td><td><code>src/world.ts</code></td><td>256 × 256 × 256 columns with 12 biomes, trees, berry bushes, ore veins, caves, deep lava, village/ruin/camp/grove/dungeon/mineshaft features, chunk meshing, streaming and canvas minimap.</td></tr>
+        <tr><td><b>Icons</b></td><td><code>src/ui/icons.ts</code></td><td>Inline SVG icon set for 50+ items, blocks, tools, structures and elements, plus the <code>palIcon</code> creature badge generator.</td></tr>
+        <tr><td><b>Sound &amp; music</b></td><td><code>src/audio.ts</code></td><td>WebAudio synthesis: mining, chopping, building, crafting, UI, capture, Pal cries, zombie growls, raid horns and a soft adaptive day/night soundtrack. No audio files.</td></tr>
+        <tr><td><b>Interface art</b></td><td><code>src/style.css</code> · <code>src/ui/</code></td><td>Glass HUD, minimap, hotbar, touch joystick and action cluster, inventory/crafting, build menu, Palbox/base/breeding/Codex panels, pause and settings.</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><b>License:</b> All original PALBOUND assets are released under the MIT License with the source code (see <code>LICENSE</code> and <code>ASSETS.md</code> in the repository). You may reuse them in your own PALBOUND projects with attribution.</div>
+  </section>
+
+  <section id="reference">
+    <h2>Reference packs &amp; visual research</h2>
+    <p class="lead">These third-party pages were used only as visual reference for style, scope and feature planning. No models, textures or code from them are bundled in this game. Check each license and engine format before importing any of them into your own project.</p>
+    <table>
+      <thead><tr><th>Reference</th><th>What it inspired</th><th>Link &amp; license note</th></tr></thead>
+      <tbody>
+        <tr><td><b>EpicVoxel — Low Poly Voxel Nature Pack</b></td><td>Main environment style target: voxel prefabs, forests, islands, caves, mobile-friendly low-poly look.</td><td><a href="https://assetstore.unity.com/packages/3d/environments/landscapes/epicvoxel-low-poly-voxel-summer-nature-pack-forest-islands-caves-208273" target="_blank" rel="noopener">Unity Asset Store ↗</a> — paid Unity pack; not bundled. Check its Unity license before import.</td></tr>
+        <tr><td><b>Mint — Fantasy Creatures &amp; Monsters</b></td><td>Creature silhouette variety and rarity structure for the 12 Pal archetypes.</td><td><a href="https://mint.gg/free-3d-models/collection/fantasy-creatures/low-poly" target="_blank" rel="noopener">Fantasy creatures ↗</a> · <a href="https://mint.gg/free-3d-models/collection/fantasy-monsters/low-poly" target="_blank" rel="noopener">Fantasy monsters ↗</a> — CC0 listings; verify per model.</td></tr>
+        <tr><td><b>Low Poly Cave Pack (Polyworks)</b></td><td>Underground cave props, rocks, ruined structures and mineshaft atmosphere.</td><td><a href="https://assetstore.unity.com/packages/3d/environments/landscapes/low-poly-cave-pack-polyworks-54613" target="_blank" rel="noopener">Unity Asset Store ↗</a> — paid Unity pack; not bundled.</td></tr>
+        <tr><td><b>Voxel Play 4 — Voxel Engine</b></td><td>Feature planning for destructible terrain, caves, water and structural collapse.</td><td><a href="https://assetstore.unity.com/packages/tools/game-toolkits/voxel-play-4-391842" target="_blank" rel="noopener">Unity Asset Store ↗</a> — Unity toolkit; research only.</td></tr>
+        <tr><td><b>Facet — Voxel Terrain Editor</b></td><td>Terrain editor UX ideas for sculpting, biomes and day/night planning.</td><td><a href="https://assetstore.unity.com/packages/tools/terrain/facet-low-poly-terrain-editor-voxel-poly-403534" target="_blank" rel="noopener">Unity Asset Store ↗</a> — research only.</td></tr>
+        <tr><td><b>Stylized Low Poly Forest &amp; Village Pack</b></td><td>Village houses, forest settlement and base-building silhouette ideas.</td><td><a href="https://assetstore.unity.com/packages/3d/environments/stylized-low-poly-forest-nature-buildings-village-pack-244486" target="_blank" rel="noopener">Unity Asset Store ↗</a> — paid Unity pack; not bundled.</td></tr>
+        <tr><td><b>Three.js</b></td><td>WebGL renderer used by the game.</td><td><a href="https://threejs.org/" target="_blank" rel="noopener">threejs.org ↗</a> — MIT License.</td></tr>
+        <tr><td><b>Bungee &amp; Nunito fonts</b></td><td>Display and body typefaces.</td><td><a href="https://fonts.google.com/" target="_blank" rel="noopener">Google Fonts ↗</a> — SIL Open Font License 1.1.</td></tr>
+      </tbody>
+    </table>
+    <div class="note">PALBOUND: WILDLANDS is an original game inspired by the survival-crafting and creature-collection genres. It is not affiliated with or endorsed by Mojang, Microsoft, Pocketpair or the owners of any reference pack listed above.</div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    PALBOUND: WILDLANDS · original procedural low-poly 3D built with Vite, TypeScript and Three.js · <a href="./index.html">Play the game</a> · <a href="https://github.com/itskidd03-byte/palbound-wildlands" target="_blank" rel="noopener">GitHub repository ↗</a>
+  </div>
+</footer>
+</body>
+</html>

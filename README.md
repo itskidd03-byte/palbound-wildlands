@@ -1,0 +1,117 @@
+# PALBOUND: WILDLANDS
+
+An original, playable 3D voxel survival sandbox for Android browsers and desktop. Mine a living 256 × 256 × 256 block world, catch 180 elemental Pals, build and automate a Palbox base, craft through metal and Pal Alloy tiers, and survive night zombies and base raids.
+
+- **Play (GitHub Pages):** https://itskidd03-byte.github.io/palbound-wildlands/
+- **Asset library (live):** https://itskidd03-byte.github.io/palbound-wildlands/library.html
+- **Source:** https://github.com/itskidd03-byte/palbound-wildlands
+
+> PALBOUND: WILDLANDS is a genre-inspired original game. It is not affiliated with Minecraft/Mojang, Palworld/Pocketpair, or any listed asset pack.
+
+## What is in the game
+
+**World**
+- 256 × 256 footprint with 256 height levels; sea level 200, unbreakable bedrock at depth 200.
+- 12 biomes: ocean, beach, plains, forest, pine highlands, jungle, desert, swamp, tundra, mountains, volcanic Cinderpeak and highlands.
+- Trees, cacti, berry bushes, flowers, ore veins (coal, copper, iron, silver, gold, platinum, amethyst, ruby, sapphire, emerald, diamond, obsidian, ancient crystal, legendary ore), caves, worm tunnels, underground lakes, deep lava, villages, ruins, enemy camps, Pal groves, dungeons and abandoned mineshafts.
+- Chunked terrain with streaming, dirty-chunk remeshing, LOD-style view distance by quality setting, animated water, weather (rain, snow, ash), clouds, dynamic day/night cycle, stars, fog, shadows and a pool of torch/station lights.
+- Every terrain block can be mined or placed. Blocks have hardness, tool tier, drops and noise. Overhangs must be supported (6-block support rule) or they collapse.
+
+**Player**
+- Third-person explorer with third-person camera collision, sprint, jump, dodge roll, hunger, stamina, HP, XP levels, respawn point and fall/lava/hunger damage.
+- Tools and weapons from hand to wood, stone, copper, iron, steel and crystal: pickaxe, axe, shovel, sword, hammer, bow and crossbow, with durability and mining tiers.
+- Armor tiers (hide, copper, iron, steel, Pal Alloy) reduce damage.
+- Full inventory, 8-slot hotbar with auto-assignment, equipment slot, hotbar wheel/keys, item stacks and crafting queue.
+
+**Crafting**
+- 12 stations: hand, Workbench, Stone Cutter, Furnace, Advanced Smelter, Anvil, Sawmill, Cooking Station, Chemistry Station, Medicine Station, Pal Gear Workbench and Industrial Assembler.
+- 80+ recipes across tools, weapons, armor, spheres, blocks, food, medicine, refined ingots and elemental shards.
+- Recipes need the matching station placed nearby; craft timers show live progress.
+
+**Building**
+- 56 voxel block types and 29 structures (Palbox, 12 crafting stations, Pal Bed, Feed Box, Farm Plot, Mining Station, Logging Station, Generator, Cooler, Warehouse, Healing Station, Breeding Facility, Incubator, Training Dummy, Turret, Spike Trap, Watchtower, Standing Torch, Campfire, plus loot caches).
+- Free placement of blocks and structures with a ghost preview, rotation, ground and clearance checks, support rules and cost payment.
+- BUILD menu categories: All, Wood, Stone, Earth, Brick, Metal, Advanced, Glass, Decoration, Production, Pal, Farming, Automation, Defense.
+
+**Pals (180 species)**
+- 12 low-poly archetypes × 15 two-element combinations = 180 species with unique names, numbers, palettes, base stats, work abilities, rarity, capture rate, habitat, descriptions and drops. Each has one or two of 9 elements: Grass, Water, Fire, Earth, Electric, Ice, Dark, Flying, Neutral.
+- Craftable Pal Spheres in 5 tiers (Basic, Improved, Advanced, Elite, Legendary). Capture chance scales with sphere tier, missing HP, level difference, rarity and boss status. Weakened Pals flee, then resist harder.
+- 12 base jobs: Kindling, Watering, Planting, Generating, Handiwork, Lumbering, Mining, Medicine, Cooling, Transporting, Farming.
+- Wild Pals roam in habitat-appropriate biomes, can be Alphas (boss bars), flee at low HP and drop elemental shards, meat, hide, fur, feathers, claws, horns, scales, bones, organs, Pal Essence and Legendary Ore. Legendary species are flagged in the Codex.
+- Captured Pals go to the Palbox. Deploy one as a companion (follows and fights with the player) or assign any number to a base within worker slots.
+- Base Pals physically walk to assigned stations, play work animations, produce into base storage, eat berries from base stock, gain morale from beds, heal at a Healing Station and level up at a Training Dummy. They automatically switch to combat and fire element orbs when zombies enter the base.
+- Breeding: pair two Palbox-stored Pals at a base with a Breeding Facility and Incubator. Eggs warm for 30 seconds, hatch into a new Pal with inherited species, combined elements, up to three inherited traits and mutation chance.
+- Pal Codex: 180 slots, seen/caught flags, filters and detail view with habitat, elements, jobs, stats, capture rate and flavour text.
+
+**Palbox base system**
+- Placing a Palbox founds a base with a visible circular territory ring (shown while managing the Base tab or previewing a Palbox).
+- 8 Palbox levels: Starter Camp (radius 14 m, 5 workers) up to Mythic Citadel (radius 52 m, 60 workers). Each upgrade costs materials and raises radius, worker slots and capability.
+- Up to 4 bases. Each has its own stock, eggs, structures, workers and defense rating.
+- Base management tab: level, radius, worker slots, defense rating, average morale, food supply, upgrade requirements, live structure status and progress bars, worker list with states, storage grid with Take buttons, and egg hatching.
+- Automation: Logging Station (logs), Mining Station (stone + chance of coal/copper/iron/silver), Farm Plot (berries, wheat, vegetables, cotton, healing herbs, medicinal flowers), Sawmill, Stone Cutter, Furnace (ores to ingots, charcoal), Smelter (steel, Pal Alloy), Cooking Station, Medicine Station, Cooler (ice shards), Generator (+20% production while powered) and Warehouse (+9% each, up to 2).
+
+**Zombies, raids and defense**
+- 10 undead types: standard, runner, armored, blight/poison, explosive, giant, cave ghoul, skeleton, cave spider and boss, with animated walking, attacking, hurt flashes, death particles and loot.
+- Undead spawn after 19:00 on the surface and any time in dark caves. Surface undead burn in daylight. Mining and combat noise pulls nearby zombies.
+- Zombies see, hear and chase the player, smash blocks in their way (so walls can be breached), attack and destroy structures, and poison zombies sap hunger. Explosive zombies detonate for area damage to the player, Pals, structures and weak terrain.
+- Base raids every even day from day 2: warning at 19:15, attack at 20:00. Raiders scale by day and base level with giants, armored, explosive, skeletons, spiders and raid bosses. Survive to earn Pal Essence (and a Monster Core from larger waves).
+- Defense tools: walls, Spike Traps (damage zombies standing on them), Pal Defense Turrets (auto-fire at zombies within 22 m; faster while a Pal powers a Generator), Watchtowers, torches, campfires and combat Pals.
+
+**Progression, saving and interface**
+- 18-stage objective chain on the HUD, from gathering 6 wood to Palbox level 5 plus surviving a raid.
+- Autosave every 25 seconds and on page hide; manual save from the pause menu. Saves seed, player, inventory, hotbar, equipment, durability, terrain modifications, placed blocks, structures, bases, captured Pals, levels, jobs, stock, eggs, Codex, raid progression, exploration, settings and unlocks in `localStorage` under `palbound_wildlands_save_v1`.
+- Mobile touch controls: floating left joystick, right-side swipe look, and buttons for MINE (hold), HIT, JUMP, DODGE, USE, E, PLACE, BALL, RUN.
+- Desktop controls: WASD, mouse look (pointer lock with drag fallback), LMB mine/attack/place, RMB use/interact/place, Space jump, Shift sprint, E interact, Q dodge, C sphere, R rotate/eat, B build, I/Tab pack, P Pals, M base tab, 1–8/wheel hotbar, Esc pause.
+- Quality presets (Low for phones, Medium, High), synthesized audio toggle, look sensitivity and invert-Y.
+
+## Project layout
+
+```
+index.html                 app shell
+src/main.ts                boot
+src/game.ts                game loop, player, combat, Pals, base tick, zombies, raids, objectives, UI bridge
+src/world.ts               voxel world generation, chunk meshing/streaming, raycasting, map canvas
+src/data.ts                blocks, items, recipes, structures, biomes, Palbox levels, objectives
+src/paldata.ts             180 species and stat/trait/drop helpers
+src/models.ts              low-poly Pal, zombie, player and tool builders + creature animation
+src/structures.ts          structure builders and animation handles
+src/textures.ts            procedural 64-tile texture atlas and materials
+src/audio.ts               WebAudio synthesized effects and adaptive soundtrack
+src/save.ts                save/load/new game state
+src/ui/ui.ts               HUD, panels, menu, loading, touch controls, minimap
+src/ui/panels.ts           inventory/crafting, build, Pals/Palbox/Base/Breeding/Codex, help, settings
+src/ui/icons.ts            inline SVG icon set
+public/assets/*.svg        original hero, logo and showcase art
+public/library.html        live original asset library and reference list
+ASSETS.md                  asset manifest and licensing
+ATTRIBUTIONS.md            references, licenses and credits
+.github/workflows/pages.yml  GitHub Pages build and deploy workflow
+```
+
+## Run locally
+
+```bash
+npm ci
+npm run dev       # http://localhost:3002
+npm run build     # typecheck then production build into dist/
+npm run preview   # serve dist/ on port 3002
+```
+
+Requires Node 20+ and a WebGL2 browser. The game is designed for Android Chrome first and desktop second.
+
+## Deploy on GitHub Pages
+
+The workflow in `.github/workflows/pages.yml` runs `npm ci && npm run build` and publishes `dist/` with `actions/deploy-pages`. In the repository, open **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**. The Vite `base` is `./`, so the build works from a project subpath such as `https://<user>.github.io/palbound-wildlands/`.
+
+## Asset sources and licenses
+
+- All 3D geometry, procedural textures, icons, sound effects, music and SVG art are original and released under the MIT License with this repository. See [ASSETS.md](ASSETS.md).
+- Visual research references (not bundled): see [ATTRIBUTIONS.md](ATTRIBUTIONS.md) and the live asset library page.
+- Runtime libraries: Three.js (MIT), Vite (MIT), TypeScript (Apache-2.0). Fonts: Bungee and Nunito via Google Fonts (SIL OFL 1.1), with system fallbacks.
+
+## Known limits
+
+- The world is 256 × 256 × 256 blocks (not endlessly expanding); it streams chunks around the player.
+- Pals are built from 12 body archetypes re-coloured and stat-varied across 180 species; they are not 180 hand-sculpted meshes.
+- Water is not simulated as flowing fluids; oceans, lakes and rivers are static water blocks with an animated surface shader.
+- Touch controls and performance are tuned by heuristics for phones; actual frame rate depends on the device and quality preset.

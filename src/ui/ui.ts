@@ -1,0 +1,768 @@
+import type { Game } from '../game';
+import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef } from '../data';
+import { icon } from './icons';
+import { renderPanelContent, esc } from './panels';
+import { clamp } from '../core/rng';
+import { hasSave } from '../save';
+import type { Quality, IconShape } from '../types';
+
+export interface BossInfo { name: string; level: number; hp: number; maxHp: number; kind: string }
+
+type PalTab = 'box' | 'base' | 'breed' | 'codex';
+type InvTab = 'items' | 'craft';
+type CodexFilter = 'all' | 'caught' | 'seen' | 'unknown';
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+export class UI {
+  game: Game;
+  touch = false;
+  panel: string | null = null;
+  invTab: InvTab = 'items';
+  palTab: PalTab = 'box';
+  buildCat = 'All';
+  buildSearch = '';
+  craftStation = 'all';
+  activeBaseId: string | undefined;
+  codexFilter: CodexFilter = 'all';
+  codexSel: string | null = null;
+  settingsFrom = 'menu';
+
+  private root!: HTMLElement;
+  private loadingEl!: HTMLElement; private loadText!: HTMLElement; private loadBar!: HTMLElement;
+  private menuEl!: HTMLElement; private hudEl!: HTMLElement; private hotbarEl!: HTMLElement;
+  private targetEl!: HTMLElement; private promptEl!: HTMLElement;
+  private wrapEl!: HTMLElement; private sheetEl!: HTMLElement;
+  private toastsEl!: HTMLElement; private pickupsEl!: HTMLElement; private hurtEl!: HTMLElement;
+  private placingBar!: HTMLElement; private placingText!: HTMLElement; private placingKeys!: HTMLElement;
+  private bossBar!: HTMLElement; private bossLabel!: HTMLElement; private bossFill!: HTMLElement; private bossText!: HTMLElement;
+  private raidEl!: HTMLElement;
+  private minimapCv: HTMLCanvasElement | null = null; private minimapCtx: CanvasRenderingContext2D | null = null;
+  private mapBase: HTMLCanvasElement | null = null;
+  private boss: BossInfo | null = null;
+  private resetScroll = false;
+  private minimapT = 0;
+  private hurtFlashV = 0;
+  private hotbarSig = '';
+  private objSig = '';
+  private timeSig = '';
+  private raidSig = '';
+  private bossSig = '';
+  private placingSig = '';
+  private pickupCount = 0;
+  private lastLoadingText = '';
+
+  // touch state
+  private lookId: number | null = null; private lookLX = 0; private lookLY = 0;
+  private joyId: number | null = null; private joyCX = 0; private joyCY = 0;
+
+  constructor(game: Game) { this.game = game; }
+
+  get modalOpen(): boolean { return this.panel !== null; }
+
+  // -------------------------------------------------------------------------
+  // Boot: build the DOM shell
+  // -------------------------------------------------------------------------
+  init(): void {
+    this.touch = this.game.isTouch || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    document.body.classList.toggle('touch', this.touch);
+    this.root = $('ui-root');
+    this.root.innerHTML = `
+      <div id="hurt-flash" class="hurt-flash"></div>
+
+      <div id="hud" class="hud hidden">
+        <div class="hud-tl">
+          <div class="vitals panel-glass">
+            <div class="lvl-row">
+              <span class="lvl-badge" id="hud-lvl">1</span>
+              <div class="lvl-meta"><b>Explorer</b><small id="hud-xptext">0 / 60 XP</small></div>
+              <span class="day-chip" id="hud-time">Day 1 · 07:00</span>
+            </div>
+            <div class="bar-row"><span>HP</span><div class="hud-bar hp"><i id="hud-hp"></i></div><em id="hud-hp-text">100/100</em></div>
+            <div class="bar-row"><span>STA</span><div class="hud-bar sta"><i id="hud-sta"></i></div><em id="hud-sta-text"></em></div>
+            <div class="bar-row"><span>FOOD</span><div class="hud-bar food"><i id="hud-food"></i></div><em id="hud-food-text"></em></div>
+            <div class="xpbar"><i id="hud-xp"></i></div>
+          </div>
+          <div class="objective panel-glass" id="hud-objective">
+            <span class="obj-tag" id="hud-obj-tag">Objective 1/18</span>
+            <b id="hud-obj-title"></b>
+            <small id="hud-obj-hint"></small>
+          </div>
+        </div>
+
+        <div class="hud-tc">
+          <div class="biome-chip panel-glass"><span id="hud-biome">Meadow Plains</span><em id="hud-weather"></em><em id="hud-depth"></em></div>
+          <div id="hud-raid" class="raid-banner hidden"></div>
+          <div id="boss-bar" class="boss-bar hidden">
+            <div class="boss-top"><span class="boss-tag">BOSS</span><b id="boss-label"></b><em id="boss-text"></em></div>
+            <div class="boss-track"><i id="boss-fill"></i></div>
+          </div>
+        </div>
+
+        <div class="hud-tr">
+          <div class="minimap-wrap panel-glass">
+            <canvas id="minimap" width="164" height="164"></canvas>
+            <div class="minimap-label"><span id="map-coords">128, 128</span><span>N ↑</span></div>
+          </div>
+          <div class="quick-row">
+            <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
+            <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
+            <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
+            <button class="hud-btn" data-action="pause_open"><b>MENU</b><small>Esc</small></button>
+          </div>
+        </div>
+
+        <div class="crosshair" aria-hidden="true"><i></i><i></i></div>
+        <div id="target-label" class="target-pill hidden"></div>
+
+        <div class="hud-bc">
+          <div id="prompt-label" class="prompt-pill hidden"></div>
+          <div id="placing-bar" class="placing-bar hidden"><b id="placing-text"></b><span id="placing-keys" class="placing-keys"></span></div>
+          <div id="hotbar" class="hotbar"></div>
+          <div class="controls-hint" id="controls-hint">WASD move · Shift sprint · Space jump · LMB mine/attack · RMB use · E interact · C sphere · Q dodge · R rotate</div>
+        </div>
+
+        <div id="mobile-controls" class="mobile-controls">
+          <div id="joy-zone" class="joy-zone">
+            <div class="joy-base" id="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
+            <span class="joy-hint">MOVE</span>
+          </div>
+          <div class="touch-actions">
+            <button class="tbtn run" data-touch="sprint" id="tbtn-run">RUN</button>
+            <button class="tbtn" data-touch="jump">JUMP</button>
+            <button class="tbtn" data-touch="use">USE</button>
+            <button class="tbtn" data-touch="dodge">DODGE</button>
+            <button class="tbtn" data-touch="interact">E</button>
+            <button class="tbtn" data-touch="place">PLACE</button>
+            <button class="tbtn ball" data-touch="throw">BALL</button>
+            <button class="tbtn hit" data-touch="attack">HIT</button>
+            <button class="tbtn mine" data-touch="mine">MINE</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-screen" class="menu-screen">
+        <div class="menu-shade" aria-hidden="true"></div>
+        <img class="menu-art" src="./assets/hero.svg" alt="" aria-hidden="true" />
+        <div class="menu-shade" aria-hidden="true"></div>
+        <div class="menu-inner">
+          <div class="menu-badge">VOXEL SURVIVAL SANDBOX</div>
+          <h1 class="logo"><span class="logo-top">PALBOUND</span><span class="logo-sub">WILDLANDS</span></h1>
+          <p class="menu-tag">Mine a living 256-block world. Catch elemental Pals. Build a base that works while you explore. Survive the night.</p>
+          <div class="menu-chips">
+            <span>256³ voxel world</span><span>200+ blocks deep</span><span>180 Pals</span><span>12 biomes</span><span>8 Palbox levels</span><span>Night raids</span>
+          </div>
+          <div class="menu-actions">
+            <button id="btn-continue" class="btn primary big hidden" data-action="continue">▶ Continue Adventure</button>
+            <div class="new-row">
+              <input id="seed-input" type="text" maxlength="24" placeholder="World seed (optional)" autocomplete="off" spellcheck="false" />
+              <button class="btn primary big" data-action="start_new">New World</button>
+              <button class="btn icon-btn" data-action="random_seed" title="Random seed" aria-label="Random seed">⟳</button>
+            </div>
+          </div>
+          <div class="menu-links">
+            <button class="btn ghost" data-panel="help">How to Play</button>
+            <button class="btn ghost" data-panel="settings">Settings</button>
+            <a class="btn ghost" href="./library.html" target="_blank" rel="noopener">Asset Library ↗</a>
+            <a class="btn ghost" href="https://github.com/itskidd03-byte/palbound-wildlands" target="_blank" rel="noopener">GitHub ↗</a>
+          </div>
+          <div class="menu-foot">Original procedural low-poly 3D built with Three.js. Works on Android browsers and desktop. All art, icons and sound are original.</div>
+        </div>
+      </div>
+
+      <div id="loading-screen" class="loading hidden">
+        <div class="loading-inner">
+          <img src="./assets/palbound-logo.svg" alt="Palbound: Wildlands" class="loading-logo" />
+          <h2 id="load-text">Shaping the Wildlands…</h2>
+          <div class="load-track"><i id="load-bar"></i></div>
+          <small>Generating voxel terrain, caves, forests and creatures</small>
+        </div>
+      </div>
+
+      <div id="panel-wrap" class="panel-wrap"><div class="panel-sheet" id="panel-sheet" role="dialog" aria-modal="true"></div></div>
+      <div id="pickups" class="pickups"></div>
+      <div id="toasts" class="toasts"></div>
+    `;
+
+    this.loadingEl = $('loading-screen'); this.loadText = $('load-text'); this.loadBar = $('load-bar');
+    this.menuEl = $('menu-screen'); this.hudEl = $('hud'); this.hotbarEl = $('hotbar');
+    this.targetEl = $('target-label'); this.promptEl = $('prompt-label');
+    this.wrapEl = $('panel-wrap'); this.sheetEl = $('panel-sheet');
+    this.toastsEl = $('toasts'); this.pickupsEl = $('pickups'); this.hurtEl = $('hurt-flash');
+    this.placingBar = $('placing-bar'); this.placingText = $('placing-text'); this.placingKeys = $('placing-keys');
+    this.bossBar = $('boss-bar'); this.bossLabel = $('boss-label'); this.bossFill = $('boss-fill'); this.bossText = $('boss-text');
+    this.raidEl = $('hud-raid');
+    this.minimapCv = $('minimap') as HTMLCanvasElement; this.minimapCtx = this.minimapCv.getContext('2d');
+
+    const cont = $<HTMLButtonElement>('btn-continue');
+    cont.classList.toggle('hidden', !hasSave());
+
+    this.bindEvents();
+    this.bindTouch();
+    this.bindJoystick();
+  }
+
+  // -------------------------------------------------------------------------
+  // Event delegation
+  // -------------------------------------------------------------------------
+  private bindEvents(): void {
+    document.addEventListener('pointerdown', () => { this.game.audio.unlock(); }, { passive: true });
+
+    this.root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+      if (t === this.wrapEl) { this.closePanel(); return; }
+      if (t.closest('[data-ui-close]')) { this.closePanel(); return; }
+      // The panel sheet itself carries data-panel="<name>"; only launchers outside it open a panel.
+      if (!t.closest('#panel-wrap')) {
+        const panelBtn = t.closest('[data-panel]') as HTMLElement | null;
+        if (panelBtn) { const nm = panelBtn.dataset.panel; if (nm) this.openPanel(nm); return; }
+      }
+      const actEl = t.closest('[data-action]') as HTMLElement | null;
+      if (actEl) { this.handleAction(actEl.dataset.action || '', actEl.dataset.arg || '', actEl); return; }
+    });
+
+    this.root.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t.id === 'build-search') {
+        const inp = t as HTMLInputElement;
+        this.buildSearch = inp.value;
+        const q = inp.value.trim().toLowerCase();
+        this.sheetEl.querySelectorAll<HTMLElement>('.build-card').forEach((card) => {
+          card.classList.toggle('hidden', !!q && !(card.dataset.search || '').includes(q));
+        });
+      } else if (t.matches('[data-slider="sens"]')) {
+        this.game.onUiAction('sensitivity', (t as HTMLInputElement).value);
+        const v = document.getElementById('sens-val'); if (v) v.textContent = `${(+t.value).toFixed(1)}×`;
+      }
+    });
+
+    this.root.addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (t.matches('[data-change="station"]')) {
+        this.craftStation = t.value; this.resetScroll = true; this.renderPanel();
+      } else if (t.matches('[data-change="paljob"]')) {
+        this.game.onUiAction('set_job', `${t.dataset.uid || ''}|${t.value}`);
+      }
+    });
+
+    this.root.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLElement;
+      if (e.key === 'Enter' && t.classList.contains('rename')) {
+        e.preventDefault();
+        const btn = t.parentElement?.querySelector('[data-action="rename_btn"]') as HTMLElement | null;
+        if (btn) btn.click();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.panel && (this.game.mode === 'menu' || this.game.mode === 'loading')) this.closePanel();
+    });
+  }
+
+  private handleAction(action: string, arg: string, actEl: HTMLElement): void {
+    const g = this.game;
+    switch (action) {
+      case 'start_new': {
+        const inp = document.getElementById('seed-input') as HTMLInputElement | null;
+        const seedText = inp?.value || '';
+        this.closePanel();
+        g.startNewFromMenu(seedText);
+        return;
+      }
+      case 'continue': this.closePanel(); g.continueFromMenu(); return;
+      case 'random_seed': {
+        const inp = document.getElementById('seed-input') as HTMLInputElement | null;
+        if (inp) { inp.value = String(Math.floor(Math.random() * 999999) + 1); g.audio.click(); }
+        return;
+      }
+      case 'pause_open': this.openPanel('pause'); return;
+      case 'resume': this.closePanel(); return;
+      case 'inv_tab': this.invTab = arg as InvTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'pal_tab': this.palTab = arg as PalTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'build_cat': this.buildCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'codex_filter': this.codexFilter = arg as CodexFilter; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'codex_pick': this.codexSel = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'base_select': this.activeBaseId = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'breed_btn': {
+        const a = (document.getElementById('breed-a') as HTMLSelectElement | null)?.value;
+        const b = (document.getElementById('breed-b') as HTMLSelectElement | null)?.value;
+        if (a && b) g.onUiAction('breed', `${arg}|${a}|${b}`);
+        return;
+      }
+      case 'rename_btn': {
+        const uid = actEl.dataset.uid || '';
+        const inp = document.getElementById('rename-' + uid) as HTMLInputElement | null;
+        if (inp && inp.value.trim() !== '') g.onUiAction('rename_pal', `${uid}|${inp.value}`);
+        else if (inp) g.onUiAction('rename_pal', `${uid}|`);
+        return;
+      }
+      case 'settings_back': {
+        if (this.settingsFrom === 'menu' || !g.state || g.mode === 'menu') this.closePanel();
+        else this.openPanel(this.settingsFrom);
+        return;
+      }
+      default:
+        g.onUiAction(action, arg);
+    }
+  }
+
+  private audioClick(): void { this.game.audio.click(); }
+
+  // -------------------------------------------------------------------------
+  // Touch controls: look, joystick and hold buttons
+  // -------------------------------------------------------------------------
+  private bindTouch(): void {
+    document.addEventListener('touchstart', (e) => {
+      if (this.game.mode !== 'playing' || this.modalOpen) return;
+      for (const t of Array.from(e.changedTouches)) {
+        const el = t.target as HTMLElement | null;
+        if (el && el.closest('button, a, input, select, .panel-wrap, .joy-zone')) continue;
+        if (this.lookId === null) { this.lookId = t.identifier; this.lookLX = t.clientX; this.lookLY = t.clientY; }
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (this.lookId === null || this.game.mode !== 'playing' || this.modalOpen) return;
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== this.lookId) continue;
+        const dx = t.clientX - this.lookLX, dy = t.clientY - this.lookLY;
+        this.lookLX = t.clientX; this.lookLY = t.clientY;
+        if (dx || dy) { this.game.rotateCamera(dx * 1.3, dy * 1.15); if (e.cancelable) e.preventDefault(); }
+      }
+    }, { passive: false });
+
+    const endLook = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.lookId) this.lookId = null;
+    };
+    document.addEventListener('touchend', endLook, { passive: true });
+    document.addEventListener('touchcancel', endLook, { passive: true });
+
+    this.root.addEventListener('pointerdown', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-touch]') as HTMLElement | null;
+      if (!btn || this.game.mode !== 'playing' || this.modalOpen) return;
+      e.preventDefault();
+      this.game.audio.unlock();
+      const action = btn.dataset.touch || '';
+      if (action === 'mine' || action === 'attack') {
+        btn.classList.add('active');
+        this.game.mobileAction(action);
+      } else {
+        this.game.mobileAction(action);
+        if (action === 'sprint') $('tbtn-run').classList.toggle('active', this.game.keys.has('Sprint'));
+        else if (action === 'jump' || action === 'dodge' || action === 'use' || action === 'place' || action === 'throw' || action === 'interact') {
+          btn.classList.add('active'); window.setTimeout(() => btn.classList.remove('active'), 140);
+        }
+      }
+    });
+    const release = (e: PointerEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-touch]') as HTMLElement | null;
+      if (!btn) return;
+      const action = btn.dataset.touch || '';
+      if (action === 'mine') { btn.classList.remove('active'); this.game.mobileAction('mine_end'); }
+      else if (action === 'attack') { btn.classList.remove('active'); this.game.mobileAction('attack_end'); }
+    };
+    this.root.addEventListener('pointerup', release);
+    this.root.addEventListener('pointercancel', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest('[data-touch]') as HTMLElement | null;
+      if (!btn) return;
+      const action = btn.dataset.touch || '';
+      if (action === 'mine') { btn.classList.remove('active'); this.game.mobileAction('mine_end'); }
+      else if (action === 'attack') { btn.classList.remove('active'); this.game.mobileAction('attack_end'); }
+    });
+  }
+
+  private bindJoystick(): void {
+    const zone = $('joy-zone'), base = $('joy-base'), knob = $('joy-knob');
+    const move = (cx: number, cy: number) => {
+      let dx = cx - this.joyCX, dy = cy - this.joyCY;
+      const len = Math.hypot(dx, dy), max = 42;
+      if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.game.joy.x = clamp(dx / max, -1, 1);
+      this.game.joy.y = clamp(-dy / max, -1, 1);
+      if (Math.hypot(dx, dy) < 8) { this.game.joy.x = 0; this.game.joy.y = 0; }
+    };
+    const reset = () => {
+      this.joyId = null; this.game.joy.x = 0; this.game.joy.y = 0;
+      knob.style.transform = ''; base.classList.remove('active');
+    };
+    zone.addEventListener('pointerdown', (e) => {
+      if (this.game.mode !== 'playing' || this.modalOpen) return;
+      e.preventDefault();
+      this.joyId = e.pointerId;
+      this.joyCX = e.clientX; this.joyCY = e.clientY;
+      const rect = zone.getBoundingClientRect();
+      base.style.left = `${e.clientX - rect.left}px`; base.style.top = `${e.clientY - rect.top}px`;
+      base.classList.add('active');
+      try { zone.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      this.game.audio.unlock();
+      move(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointermove', (e) => {
+      if (this.joyId !== e.pointerId) return;
+      move(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointerup', (e) => { if (this.joyId === e.pointerId) reset(); });
+    zone.addEventListener('pointercancel', (e) => { if (this.joyId === e.pointerId) reset(); });
+  }
+
+  // -------------------------------------------------------------------------
+  // Loading, HUD visibility, menu
+  // -------------------------------------------------------------------------
+  showLoading(show: boolean, text?: string, progress?: number): void {
+    this.loadingEl.classList.toggle('hidden', !show);
+    if (text && text !== this.lastLoadingText) { this.lastLoadingText = text; this.loadText.textContent = text; }
+    if (progress !== undefined) this.loadBar.style.width = `${Math.round(clamp(progress, 0, 1) * 100)}%`;
+  }
+  hideLoading(): void { this.showLoading(false); }
+
+  showHud(show: boolean): void {
+    this.hudEl.classList.toggle('hidden', !show);
+    if (show) {
+      this.hotbarSig = ''; this.objSig = ''; this.timeSig = ''; this.raidSig = ''; this.bossSig = ''; this.placingSig = '';
+      this.minimapT = 0;
+      try { this.mapBase = this.game.world ? this.game.world.makeMapCanvas() : null; } catch { this.mapBase = null; }
+      this.game.joy.x = 0; this.game.joy.y = 0;
+    }
+  }
+
+  hideMenu(): void {
+    this.menuEl.classList.add('hidden');
+    this.closePanel();
+  }
+
+  // -------------------------------------------------------------------------
+  // Panels
+  // -------------------------------------------------------------------------
+  openPanel(name: string, opts: { tab?: string; baseId?: string } = {}): void {
+    const g = this.game;
+    if (!g.state && name !== 'help' && name !== 'settings') return;
+    if (name === 'settings') {
+      this.settingsFrom = this.panel && this.panel !== 'settings' ? this.panel : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
+    }
+    this.panel = name;
+    if (opts.tab) {
+      if (name === 'pals') this.palTab = opts.tab as PalTab;
+      else if (name === 'inventory') this.invTab = opts.tab as InvTab;
+    }
+    if (opts.baseId !== undefined) this.activeBaseId = opts.baseId;
+    if (name === 'pals') {
+      const bases = g.state?.bases || [];
+      if (!bases.find(b => b.id === this.activeBaseId)) this.activeBaseId = bases[0]?.id;
+      if (this.palTab === 'breed' && g.state) {
+        const base = bases.find(b => b.id === this.activeBaseId) || bases[0];
+        const hasFacility = base && g.state.structures.some(s => s.type === 'breeding_facility' && s.baseId === base.id);
+        const hasInc = base && g.state.structures.some(s => s.type === 'incubator' && s.baseId === base.id);
+        if (bases.length && (!hasFacility || !hasInc) && !opts.tab) { /* keep requested tab; requirements are shown there */ }
+      }
+    }
+    if (name === 'build') { this.buildSearch = ''; }
+    if (name === 'codex') { this.palTab = 'codex'; }
+    // stop movement inputs so the explorer does not run while in a menu
+    g.input.primary = false; g.input.mine = false; g.input.attack = false; g.joy.x = 0; g.joy.y = 0; g.jumpQueued = false;
+    this.lookId = null;
+    if (document.pointerLockElement) { try { document.exitPointerLock(); } catch { /* ignore */ } }
+    document.body.classList.add('panel-open');
+    this.resetScroll = true;
+    this.audioClick();
+    this.renderPanel();
+  }
+
+  closePanel(): void {
+    if (!this.panel) return;
+    this.panel = null;
+    this.wrapEl.classList.remove('open');
+    this.sheetEl.innerHTML = '';
+    this.sheetEl.removeAttribute('data-panel');
+    document.body.classList.remove('panel-open');
+    this.lookId = null;
+    this.game.input.attack = false; this.game.input.mine = false; this.game.input.primary = false;
+    this.audioClick();
+    if (this.game.mode === 'playing' && !this.touch) { /* player clicks the world to re-capture the mouse */ }
+  }
+
+  refreshIfOpen(): void {
+    if (this.panel && this.panel !== 'settings') {
+      const keep = this.resetScroll; this.resetScroll = keep; this.renderPanel();
+    }
+  }
+
+  private renderPanel(): void {
+    if (!this.panel) return;
+    const { title, sub, body } = renderPanelContent(this);
+    const prevBody = this.sheetEl.querySelector('.panel-body') as HTMLElement | null;
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+    this.sheetEl.innerHTML = `
+      <div class="panel-head">
+        <div class="panel-heading"><h2>${esc(title)}</h2><small>${esc(sub)}</small></div>
+        <button class="icon-close" type="button" data-ui-close aria-label="Close panel">✕</button>
+      </div>
+      <div class="panel-body">${body}</div>`;
+    this.sheetEl.dataset.panel = this.panel;
+    this.wrapEl.classList.add('open');
+    const nb = this.sheetEl.querySelector('.panel-body') as HTMLElement | null;
+    if (nb) nb.scrollTop = this.resetScroll ? 0 : prevScroll;
+    this.resetScroll = false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Small HUD helpers
+  // -------------------------------------------------------------------------
+  toast(text: string, kind = 'info'): void {
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = text;
+    this.toastsEl.appendChild(el);
+    while (this.toastsEl.children.length > 4) this.toastsEl.firstElementChild?.remove();
+    window.setTimeout(() => { el.classList.add('out'); window.setTimeout(() => el.remove(), 320); }, 4400);
+  }
+
+  pickup(text: string): void {
+    if (!text) return;
+    const el = document.createElement('div');
+    el.className = 'pickup';
+    el.textContent = text;
+    this.pickupsEl.appendChild(el);
+    this.pickupCount++;
+    while (this.pickupsEl.children.length > 7) this.pickupsEl.firstElementChild?.remove();
+    window.setTimeout(() => { el.classList.add('out'); window.setTimeout(() => el.remove(), 360); }, 3000);
+  }
+
+  setPrompt(text: string | null): void {
+    if (!text) { this.promptEl.classList.add('hidden'); return; }
+    this.promptEl.classList.remove('hidden');
+    if (this.promptEl.textContent !== text) this.promptEl.textContent = text;
+  }
+
+  setTarget(text: string): void {
+    if (!text) { this.targetEl.classList.add('hidden'); return; }
+    this.targetEl.classList.remove('hidden');
+    if (this.targetEl.textContent !== text) this.targetEl.textContent = text;
+  }
+
+  setBoss(b: BossInfo | null): void { this.boss = b; }
+
+  hurtFlash(): void { this.hurtFlashV = 1; this.hurtEl.style.opacity = '1'; }
+
+  // -------------------------------------------------------------------------
+  // Per-frame HUD refresh
+  // -------------------------------------------------------------------------
+  updateHud(dt: number): void {
+    if (this.hurtFlashV > 0) {
+      this.hurtFlashV = Math.max(0, this.hurtFlashV - dt * 2.2);
+      this.hurtEl.style.opacity = this.hurtFlashV.toFixed(3);
+    }
+    const g = this.game;
+    if (!g.state || !g.world) return;
+    // live crafting progress in the open crafting panel
+    if (this.panel === 'inventory' && this.invTab === 'craft') {
+      const ban = document.getElementById('craft-banner');
+      if (ban) {
+        const c = g.crafting;
+        if (!c) ban.classList.add('hidden');
+        else {
+          ban.classList.remove('hidden');
+          const pct = clamp((performance.now() - c.start) / Math.max(1, c.end - c.start), 0, 1) * 100;
+          const fill = document.getElementById('craft-banner-bar'); if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+        }
+      }
+    }
+    if (this.panel) return;
+
+    const st = g.state, p = st.player;
+
+    // ---- vitals ----
+    const setW = (id: string, pct: number) => { const el = document.getElementById(id); if (el) el.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`; };
+    const setT = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setW('hud-hp', (p.hp / Math.max(1, p.maxHp)) * 100);
+    setT('hud-hp-text', `${Math.ceil(p.hp)}/${p.maxHp}`);
+    setW('hud-sta', p.stamina); setT('hud-sta-text', `${Math.round(p.stamina)}`);
+    setW('hud-food', p.hunger); setT('hud-food-text', `${Math.round(p.hunger)}%`);
+    const xpNeed = 60 + (p.level - 1) * 45;
+    setW('hud-xp', (p.xp / Math.max(1, xpNeed)) * 100);
+    setT('hud-lvl', String(p.level));
+    setT('hud-xptext', `${Math.floor(p.xp)} / ${xpNeed} XP to Lv.${p.level + 1}`);
+    document.getElementById('hud-hp')?.classList.toggle('low', p.hp / p.maxHp < 0.28);
+
+    // ---- objective ----
+    const total = OBJECTIVES.length;
+    const stage = Math.min(st.objectiveStage, total - 1);
+    const objSig = `${st.objectiveStage}|${total}`;
+    if (objSig !== this.objSig) {
+      this.objSig = objSig;
+      const doneAll = st.objectiveStage >= total;
+      const obj = OBJECTIVES[stage];
+      setT('hud-obj-tag', doneAll ? 'All objectives complete' : `Objective ${st.objectiveStage + 1}/${total}`);
+      setT('hud-obj-title', doneAll ? 'Wildlands Master' : obj.title);
+      setT('hud-obj-hint', doneAll ? 'Roam, build and collect to your heart\'s content. Upgrade every base to level 8.' : obj.hint);
+    }
+
+    // ---- time, biome, weather ----
+    const hourF = Math.floor(g.hour), minF = Math.floor((g.hour % 1) * 60 / 10) * 10;
+    const timeStr = `${String(hourF).padStart(2, '0')}:${String(minF).padStart(2, '0')}`;
+    const px = Math.floor(p.x), pz = Math.floor(p.z);
+    const bio = g.world.columnBiome(px, pz);
+    const depth = Math.max(0, Math.round(g.world.surfaceHeight(px, pz) - p.y));
+    const biomeName = g.underground ? 'Underground Caverns' : bio.name;
+    const weatherName = g.weatherKind === 'clear' ? '' : g.weatherKind === 'rain' ? '🌧 Rain' : g.weatherKind === 'snow' ? '❄ Snow' : '🌋 Ashfall';
+    const timeSig = `${g.dayNumber}|${timeStr}|${biomeName}|${weatherName}|${depth > 3 ? depth : 0}`;
+    if (timeSig !== this.timeSig) {
+      this.timeSig = timeSig;
+      setT('hud-time', `Day ${g.dayNumber} · ${timeStr}${g.isNight ? ' · Night' : ''}`);
+      setT('hud-biome', biomeName);
+      setT('hud-weather', weatherName);
+      setT('hud-depth', depth > 3 ? `Depth ${depth}m` : '');
+      setT('map-coords', `${px}, ${pz} · Y ${Math.round(p.y)}`);
+    }
+
+    // ---- raid banner ----
+    const raid = st.raid;
+    let raidText = '', raidCls = '';
+    if (raid.active) {
+      const left = g.zombies.filter(z => z.raid).length;
+      const base = st.bases[0];
+      raidText = `RAID · ${left + Math.max(0, g.raidToSpawn - g.raidSpawned)} raiders left · Defend ${base ? base.name : 'your base'}!`;
+      raidCls = 'active';
+    } else if (raid.warned && raid.day === g.dayNumber) {
+      raidText = `Raid scouts sighted · Zombies attack at 20:00 (now ${timeStr}). Prepare defenses!`;
+      raidCls = 'warn';
+    }
+    const raidSig = `${raidText}|${raidCls}`;
+    if (raidSig !== this.raidSig) {
+      this.raidSig = raidSig;
+      this.raidEl.textContent = raidText;
+      this.raidEl.classList.toggle('hidden', !raidText);
+      this.raidEl.className = `raid-banner ${raidCls} ${raidText ? '' : 'hidden'}`;
+    }
+
+    // ---- boss bar ----
+    if (this.boss) {
+      const b = this.boss;
+      this.bossBar.classList.remove('hidden');
+      const bsig = `${b.kind}|${b.name}|${b.level}|${b.maxHp}`;
+      if (bsig !== this.bossSig) {
+        this.bossSig = bsig;
+        this.bossLabel.textContent = `${b.kind === 'wildpal' ? 'Alpha Pal' : 'Undead Boss'} · ${b.name} Lv.${b.level}`;
+      }
+      const pct = clamp(b.hp / Math.max(1, b.maxHp), 0, 1) * 100;
+      this.bossFill.style.width = `${pct.toFixed(1)}%`;
+      this.bossText.textContent = `${Math.ceil(b.hp)} / ${b.maxHp}`;
+    } else if (this.bossSig !== '') {
+      this.bossSig = ''; this.bossBar.classList.add('hidden');
+    }
+
+    // ---- placing bar ----
+    if (g.placing) {
+      const pl = g.placing;
+      const afford = parseCost(pl.entry.cost, g.state.inv).ok;
+      const sig = `${pl.entry.kind}:${pl.entry.id}|${pl.rot}|${pl.valid}|${afford}|${this.touch}`;
+      if (sig !== this.placingSig) {
+        this.placingSig = sig;
+        this.placingBar.classList.remove('hidden');
+        this.placingText.textContent = `${pl.entry.name}${!afford ? ' · Missing materials' : pl.valid ? ' · Ready to place' : ' · Cannot place here'}`;
+        this.placingKeys.textContent = this.touch ? 'PLACE build · USE rotate · MENU cancel' : 'Left click: place · R: rotate · B / Esc: cancel';
+        this.placingBar.classList.toggle('bad', !afford || !pl.valid);
+      }
+    } else if (this.placingSig !== '') {
+      this.placingSig = ''; this.placingBar.classList.add('hidden');
+    }
+
+    // ---- hotbar ----
+    this.updateHotbar();
+
+    // ---- minimap ----
+    this.minimapT -= dt;
+    if (this.minimapT <= 0) { this.minimapT = 0.35; this.drawMinimap(); }
+  }
+
+  private updateHotbar(): void {
+    const g = this.game, st = g.state;
+    const hb = st.hotbar;
+    const parts: string[] = [String(st.selectedSlot)];
+    for (let i = 0; i < hb.length; i++) {
+      const id = hb[i];
+      if (id && (st.inv[id] || 0) > 0) {
+        const d = ITEMS[id];
+        const dur = d?.tool ? g.durabilityOf(id) : -1;
+        parts.push(`${i}:${id}:${st.inv[id]}:${dur}`);
+      } else parts.push(`${i}:-`);
+    }
+    const sig = parts.join('|');
+    if (sig === this.hotbarSig) return;
+    this.hotbarSig = sig;
+    let html = '';
+    for (let i = 0; i < 8; i++) {
+      const id = hb[i];
+      const has = !!(id && (st.inv[id] || 0) > 0);
+      const def = has ? ITEMS[id!] : null;
+      const sel = st.selectedSlot === i;
+      let inner = '';
+      if (has && def) {
+        const dur = def.tool ? g.durabilityOf(id!) : 0;
+        const durPct = def.tool ? clamp((dur / def.tool.durability) * 100, 0, 100) : 0;
+        inner = `${icon(def.shape, def.c1, def.c2)}
+          <span class="slot-count">${st.inv[id!]}</span>
+          <span class="slot-name">${esc(def.name)}</span>
+          ${def.tool ? `<i class="slot-dur"><b style="width:${durPct}%;${durPct < 25 ? 'background:#ff6b6b' : ''}"></b></i>` : ''}`;
+      } else inner = `<span class="slot-empty">+</span>`;
+      html += `<button class="slot ${sel ? 'sel' : ''} ${has ? '' : 'blank'}" data-action="hotbar" data-arg="${i}" title="${has && def ? esc(def.name) : 'Empty slot'}">
+        <span class="slot-key">${i + 1}</span>${inner}</button>`;
+    }
+    this.hotbarEl.innerHTML = html;
+  }
+
+  private drawMinimap(): void {
+    const ctx = this.minimapCtx, cv = this.minimapCv, g = this.game;
+    if (!ctx || !cv || !g.state || !g.world) return;
+    const S = cv.width;
+    const st = g.state, p = st.player;
+    ctx.clearRect(0, 0, S, S);
+    if (!this.mapBase) { try { this.mapBase = g.world.makeMapCanvas(); } catch { /* ignore */ } }
+    // dim unexplored land
+    ctx.fillStyle = '#0b1a26'; ctx.fillRect(0, 0, S, S);
+    if (this.mapBase) {
+      ctx.globalAlpha = 0.45; ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.mapBase, 0, 0, S, S);
+      // brighten explored chunks
+      ctx.save();
+      ctx.beginPath();
+      for (const key of st.explored) {
+        const [cx, cz] = key.split(',').map(Number);
+        if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
+        ctx.rect((cx * 16 / 256) * S, (cz * 16 / 256) * S, (16 / 256) * S + 0.6, (16 / 256) * S + 0.6);
+      }
+      ctx.clip();
+      ctx.globalAlpha = 1; ctx.drawImage(this.mapBase, 0, 0, S, S);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    // base territory rings
+    for (const b of st.bases) {
+      const bx = (b.x / 256) * S, bz = (b.z / 256) * S;
+      const rad = (baseLevelDef(b.level).radius / 256) * S;
+      ctx.strokeStyle = 'rgba(98,231,255,0.85)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(bx, bz, Math.min(rad, 16), 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#62e7ff'; ctx.beginPath(); ctx.arc(bx, bz, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    // player arrow + view cone
+    const px = (p.x / 256) * S, pz = (p.z / 256) * S;
+    const dirX = -Math.sin(p.camYaw), dirZ = -Math.cos(p.camYaw);
+    const ang = Math.atan2(dirX, -dirZ);
+    ctx.save();
+    ctx.translate(px, pz); ctx.rotate(ang);
+    const grad = ctx.createLinearGradient(0, 0, 0, -26);
+    grad.addColorStop(0, 'rgba(255,255,255,0.34)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-13, -26); ctx.lineTo(13, -26); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0b2636'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, -6.5); ctx.lineTo(4.4, 5); ctx.lineTo(0, 2.6); ctx.lineTo(-4.4, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    // frame
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 2; ctx.strokeRect(1, 1, S - 2, S - 2);
+  }
+
+  /** Public helper: icon for a structure icon shape (kept for the HUD). */
+  static iconFor(shape: IconShape, c1: string, c2: string): string { return icon(shape, c1, c2); }
+}
+
+void STRUCTURE_DEFS;

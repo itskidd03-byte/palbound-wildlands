@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Isometric voxel block tiles: grass, stone, ores, logs, planks, bricks and alloy">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c2438"/><stop offset="1" stop-color="#164452"/></linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#6fe0ff" stop-opacity="0.35"/><stop offset="1" stop-color="#6fe0ff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#bg)"/>
+  <circle cx="400" cy="250" r="290" fill="url(#glow)"/>
+  <g stroke="#ffffff" stroke-opacity="0.04" stroke-width="1">
+    <path d="M0 60 H800 M0 120 H800 M0 180 H800 M0 240 H800 M0 300 H800 M0 360 H800 M0 420 H800"/><path d="M80 0 V500 M160 0 V500 M240 0 V500 M320 0 V500 M400 0 V500 M480 0 V500 M560 0 V500 M640 0 V500 M720 0 V500"/>
+  </g>
+  <!-- isometric cube helper: center x,y ; top diamond 46x24, sides 46 -->
+  <g transform="translate(0,30)">
+    <!-- grass -->
+    <g transform="translate(150,130)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#7ed368"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#7a5233"/><polygon points="46,0 0,24 0,68 46,44" fill="#5d3c24"/>
+      <polygon points="-30,-8 -18,-14 -8,-8 -4,-16 8,-10 18,-14 30,-8 0,8" fill="#5eb84f" opacity="0.75"/>
+    </g>
+    <!-- stone -->
+    <g transform="translate(262,130)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#b6bec6"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#8a929b"/><polygon points="46,0 0,24 0,68 46,44" fill="#6a727a"/>
+      <polygon points="-20,-4 -6,-11 12,-4 -4,4" fill="#d3dae0" opacity="0.5"/>
+    </g>
+    <!-- coal ore -->
+    <g transform="translate(374,130)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#aab2ba"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#838b93"/><polygon points="46,0 0,24 0,68 46,44" fill="#646c74"/>
+      <circle cx="-12" cy="2" r="6" fill="#26303a"/><circle cx="10" cy="-6" r="5" fill="#26303a"/><circle cx="18" cy="8" r="4" fill="#26303a"/><circle cx="-20" cy="28" r="5" fill="#26303a"/><circle cx="14" cy="36" r="6" fill="#26303a"/>
+    </g>
+    <!-- iron ore -->
+    <g transform="translate(486,130)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#b3bcc4"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#8a9199"/><polygon points="46,0 0,24 0,68 46,44" fill="#6b727a"/>
+      <circle cx="-14" cy="0" r="6" fill="#e0b38a"/><circle cx="8" cy="-6" r="5" fill="#e0b38a"/><circle cx="16" cy="8" r="4" fill="#c99872"/><circle cx="-18" cy="30" r="5" fill="#e0b38a"/><circle cx="12" cy="36" r="6" fill="#c99872"/>
+    </g>
+    <!-- gold ore -->
+    <g transform="translate(598,130)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#b3bcc4"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#8a9199"/><polygon points="46,0 0,24 0,68 46,44" fill="#6b727a"/>
+      <circle cx="-12" cy="0" r="6" fill="#ffd65c"/><circle cx="10" cy="-6" r="5" fill="#ffe89a"/><circle cx="16" cy="10" r="4" fill="#ffd65c"/><circle cx="-16" cy="32" r="5" fill="#ffe89a"/><circle cx="12" cy="38" r="6" fill="#ffd65c"/>
+    </g>
+    <!-- crystal ore -->
+    <g transform="translate(150,262)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#9aa4ae"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#737d87"/><polygon points="46,0 0,24 0,68 46,44" fill="#56606a"/>
+      <polygon points="0,-24 12,-44 22,-10 0,0" fill="#b48bff"/><polygon points="0,-24 -16 -46 -22 -8 0 0" fill="#7fe9ff"/><polygon points="0,-24 -6 -42 4 -42" fill="#ffffff" opacity="0.6"/>
+    </g>
+    <!-- oak log -->
+    <g transform="translate(262,262)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#c79a63"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#8a5a32"/><polygon points="46,0 0,24 0,68 46,44" fill="#6d4425"/>
+      <ellipse cx="0" cy="0" rx="30" ry="15" fill="#d9b07a"/><ellipse cx="0" cy="0" rx="18" ry="9" fill="none" stroke="#a97b4b" stroke-width="3"/><ellipse cx="0" cy="0" rx="7" ry="4" fill="#a97b4b"/>
+    </g>
+    <!-- planks -->
+    <g transform="translate(374,262)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#d8b07a"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#b9884f"/><polygon points="46,0 0,24 0,68 46,44" fill="#966a3a"/>
+      <path d="M-34 8 L0 26 L34 8 M-34 24 L0 42 L34 24" stroke="#8a5f36" stroke-width="3" fill="none"/>
+    </g>
+    <!-- stone bricks -->
+    <g transform="translate(486,262)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#aeb6be"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#808892"/><polygon points="46,0 0,24 0,68 46,44" fill="#626a73"/>
+      <path d="M-46 16 L0 40 L46 16 M-23 6 L-23 30 M23 -6 L23 18" stroke="#5a626b" stroke-width="3" fill="none"/>
+    </g>
+    <!-- metal block -->
+    <g transform="translate(598,262)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#c3d3e0"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#7f92a3"/><polygon points="46,0 0,24 0,68 46,44" fill="#5c6e7f"/>
+      <circle cx="-24" cy="18" r="3" fill="#e8f2fa"/><circle cx="24" cy="18" r="3" fill="#e8f2fa"/><circle cx="-24" cy="42" r="3" fill="#e8f2fa"/><circle cx="24" cy="42" r="3" fill="#e8f2fa"/>
+    </g>
+    <!-- pal alloy -->
+    <g transform="translate(150,394)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#b9f2fb"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#4cb7cb"/><polygon points="46,0 0,24 0,68 46,44" fill="#367f96"/>
+      <polygon points="0,-14 22,-2 0,10 -22,-2" fill="#d0a8ff" opacity="0.8"/>
+    </g>
+    <!-- obsidian -->
+    <g transform="translate(262,394)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#4b3c7a"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#2c224a"/><polygon points="46,0 0,24 0,68 46,44" fill="#1e1736"/>
+      <polygon points="-18,-2 -4,-10 10,-2 -4,4" fill="#9a6cff" opacity="0.6"/>
+    </g>
+    <!-- glass -->
+    <g transform="translate(374,394)" opacity="0.92">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#bfefff" fill-opacity="0.55" stroke="#e8fbff" stroke-width="2"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#6fc3dc" fill-opacity="0.5" stroke="#e8fbff" stroke-width="2"/><polygon points="46,0 0,24 0,68 46,44" fill="#4a9eb8" fill-opacity="0.5" stroke="#e8fbff" stroke-width="2"/>
+      <path d="M-18 -4 L12 -20 M-30 10 L8 -10" stroke="#ffffff" stroke-width="4" opacity="0.6"/>
+    </g>
+    <!-- dirt -->
+    <g transform="translate(486,394)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#a9794f"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#8b5e3c"/><polygon points="46,0 0,24 0,68 46,44" fill="#6a4529"/>
+      <circle cx="-8" cy="-2" r="4" fill="#6a4529"/><circle cx="12" cy="4" r="3" fill="#c08f62"/><circle cx="-18" cy="28" r="4" fill="#6a4529"/>
+    </g>
+    <!-- sand -->
+    <g transform="translate(598,394)">
+      <polygon points="0,-24 46,0 0,24 -46,0" fill="#f2dfa0"/><polygon points="-46,0 0,24 0,68 -46,44" fill="#dfc57e"/><polygon points="46,0 0,24 0,68 46,44" fill="#bfa25f"/>
+      <circle cx="-6" cy="-2" r="3" fill="#fff0c2"/><circle cx="14" cy="32" r="3" fill="#fff0c2"/>
+    </g>
+  </g>
+  <text x="28" y="474" font-family="'Nunito','Trebuchet MS',sans-serif" font-weight="900" font-size="20" fill="#eaf8ff" letter-spacing="3">56 VOXEL BLOCK TYPES · PROCEDURAL 64-TILE TEXTURE ATLAS</text>
+</svg>
