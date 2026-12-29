@@ -741,6 +741,41 @@ select:focus, .search:focus, .rename:focus { border-color: rgba(95, 227, 255, 0.
   .pause-info { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
   .panel-sheet { height: 96vh; }
 }
+/* ------------------------------------------------------------- living world expansion */
+.gold-line { display: flex; align-items: center; gap: 5px; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); font-size: 11px; font-weight: 900; color: #ffe08a; }
+.gold-line .gold-ico { color: #ffd23c; font-size: 13px; text-shadow: 0 0 8px rgba(255,210,60,.7); }
+.gold-line b { font-size: 13px; color: #fff3b8; }
+.gold-line .gold-label { margin-left: auto; font-size: 8.5px; letter-spacing: .14em; color: #c8a85a; }
+.event-banner { padding: 7px 13px; border-radius: 12px; font-size: 12px; font-weight: 800; line-height: 1.35; text-align: center; background: rgba(18, 20, 48, 0.92); border: 1px solid rgba(160, 140, 255, 0.65); color: #e3dcff; box-shadow: 0 8px 22px rgba(0,0,0,.35); animation: pulse 1.6s ease-in-out infinite; }
+.gold-banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 10px; border-radius: 12px; background: linear-gradient(135deg, rgba(80, 58, 14, 0.72), rgba(30, 26, 16, 0.72)); border: 1px solid rgba(255, 210, 60, 0.42); }
+.gold-banner svg { width: 34px; height: 34px; flex: none; }
+.gold-banner b { display: block; font-size: 15px; color: #ffe9a3; font-weight: 900; }
+.gold-banner small { display: block; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.trade-head, .mine-hero { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: stretch; margin-bottom: 10px; padding: 11px 13px; border-radius: 14px; background: rgba(10, 22, 34, 0.7); border: 1px solid rgba(120, 190, 230, 0.22); }
+.trade-head > div:first-child, .mine-hero > div:first-child { flex: 1; min-width: 190px; }
+.trade-head b, .mine-hero > div:first-child b { font-size: 15px; font-weight: 900; color: #fff; }
+.trade-head small, .mine-hero > div:first-child small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.trade-purse { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; padding: 7px 11px; border-radius: 12px; background: rgba(70, 52, 12, 0.65); border: 1px solid rgba(255, 210, 60, 0.4); min-width: 120px; }
+.trade-purse span { font-size: 10px; color: #d9b96a; font-weight: 700; }
+.trade-purse b { font-size: 18px; color: #ffe08a; font-weight: 900; }
+.trade-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.trade-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 11px; background: rgba(12, 24, 36, 0.62); border: 1px solid rgba(255,255,255,.07); }
+.trade-row.off { opacity: .5; }
+.trade-ico { width: 34px; height: 34px; flex: none; display: grid; place-items: center; }
+.trade-ico svg { width: 32px; height: 32px; }
+.trade-mid { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; }
+.trade-mid b { font-size: 12.5px; font-weight: 800; color: #eef6ff; }
+.trade-mid small { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trade-qty { font-size: 10.5px; font-weight: 800; color: #9fb4c4; white-space: nowrap; }
+.trade-price { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 900; color: #ffe08a; white-space: nowrap; min-width: 46px; justify-content: flex-end; }
+.coin-dot { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff6b8, #ffd23c 55%, #b8861c); display: inline-block; box-shadow: 0 0 6px rgba(255,210,60,.6); }
+.mine-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 7px; width: 100%; }
+.mine-stats > div { padding: 6px 8px; border-radius: 10px; background: rgba(8, 18, 30, 0.65); border: 1px solid rgba(255,255,255,.07); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mine-stats span { font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; color: #8fb0c4; font-weight: 800; }
+.mine-stats b { font-size: 12px; color: #f2fbff; font-weight: 800; overflow-wrap: anywhere; }
+body.touch .event-banner { font-size: 10.5px; padding: 5px 9px; }
+body.touch .gold-line { margin-top: 3px; padding-top: 3px; font-size: 10px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

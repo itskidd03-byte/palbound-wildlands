@@ -21,10 +21,10 @@ All assets listed here are original works created for PALBOUND: WILDLANDS and ar
 | --- | --- | --- |
 | Pals | `src/models.ts`, `src/paldata.ts` | 180 species = 12 body archetypes × 15 element pairs. 9 elements. Shared rigs with idle, walk, work and attack animation, hover/flap/wing movement, palette recolouring, glow eyes and Alpha scaling. |
 | Undead | `src/models.ts` | 10 types: standard, fast, armored, poison, explosive, giant, cave ghoul, skeleton, spider, boss. |
-| Humanoids | `src/models.ts` | Third-person explorer with held-tool attachment. |
+| Humanoids | `src/models.ts` | Third-person explorer with held-tool attachment, plus `buildHumanModel` variants for villagers, guards, five trader kinds and eight bandit types (hats, hoods, armor sets, weapons, capes, boss bulk). |
 | Tools / items | `src/models.ts` | Pickaxes, axes, shovels, swords, hammers, bows, crossbows, spheres and arrows as first-person/held/world meshes. |
-| Structures | `src/structures.ts` | 29 structure models with animation handles (spin, float, flames, lid, crops, rotor, glow). |
-| Blocks & terrain | `src/data.ts`, `src/textures.ts`, `src/world.ts` | 56 block types; 64-tile procedurally painted texture atlas; opaque, emissive and water materials; animated water shader; 12 biomes; trees, cacti, berry bushes, flowers, ores, caves, lava, villages, ruins, camps, groves, dungeons and mineshafts. |
+| Structures | `src/structures.ts` | 38 structure models with animation handles (spin, float, flames, lid, crops, rotor, glow), including 9 resource mine builds (logging camp, quarry, ore shafts, cart, rails, lantern, crystal/rare spires). |
+| Blocks & terrain | `src/data.ts`, `src/textures.ts`, `src/world.ts` | 56 block types; 64-tile procedurally painted texture atlas; opaque, emissive and water materials; animated water shader; 12 biomes on a 512×512 map; trees, cacti, berry bushes, flowers, ores, surface ore boulders, caves, lava, 10 living villages in 7 architectural styles, 2 abandoned villages, 13 ruins, 8 bandit camps, 4 groves, 4 dungeons and 6 mineshafts. |
 | UI icons | `src/ui/icons.ts` | Inline SVG icon set (`icon(shape, c1, c2)`) and creature badge generator (`palIcon`). |
 | Audio | `src/audio.ts` | ~35 synthesized effects and an adaptive chord-based day/night soundtrack using WebAudio. Zero audio files. |
 | Interface | `src/style.css`, `src/ui/` | HUD, minimap, hotbar, touch joystick and action cluster, glass panels, transitions. |

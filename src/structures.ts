@@ -455,6 +455,61 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       if (opts.opened) lid.rotation.x = 1.15;
       break;
     }
+    case 'wood_logging_camp': {
+      p(root, G.box, WOOD_D, 0, 0.08, 0, 2.3, 0.16, 2.1);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD, sx * 0.95, 0.5, sz * 0.85, 0.18, 0.8, 0.18);
+      p(root, G.box, '#b24c42', 0, 1.72, 0.05, 2.5, 0.14, 1.0, 0.32);
+      p(root, G.box, '#8f3b34', 0, 1.72, -0.95, 2.5, 0.14, 1.0, -0.32);
+      p(root, G.cyl, '#8a5a32', -0.5, 0.55, 0, 0.42, 1.9, 0.42, 0, Math.PI / 2, 0, 'lam');
+      for (let i = 0; i < 4; i++) p(root, G.cyl, i % 2 ? '#9b6a3e' : '#d6a66a', 0.25, 0.36 + (i % 2) * 0.28, -0.35 + (i % 2) * 0.5, 0.2, 1.5, 0.2, Math.PI / 2, 0, 0);
+      const saw = grp(root, 0.55, 1.05, 0.3);
+      p(saw, G.cyl, '#d5e0e8', 0, 0, 0, 0.46, 0.08, 0.46, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 10; i++) { const ang = (i / 10) * Math.PI * 2; p(saw, G.cone4, '#f2f7fa', Math.cos(ang) * 0.5, Math.sin(ang) * 0.5, 0, 0.07, 0.16, 0.09, 0, 0, ang - Math.PI / 2); }
+      a.spin.push(saw);
+      p(root, G.box, WOOD, 0.55, 0.6, 0.3, 0.3, 0.9, 0.3);
+      break;
+    }
+    case 'stone_quarry': {
+      for (let i = 0; i < 3; i++) p(root, G.box, i === 1 ? STONE : STONE_D, 0, 0.22 + i * 0.34, 0, 2.5 - i * 0.5, 0.34, 2.3 - i * 0.5);
+      for (let i = 0; i < 5; i++) p(root, G.icoLow, i % 2 ? STONE : '#a3abb3', -0.8 + i * 0.4, 1.36, (i % 2 ? -0.3 : 0.35), 0.3, 0.26, 0.3, i, i * 0.7, 0);
+      for (const sx of [-1, 1]) p(root, G.box, WOOD_D, sx * 0.95, 1.5, 0.55, 0.16, 2.0, 0.16);
+      p(root, G.box, WOOD, 0, 2.45, 0.55, 2.2, 0.14, 0.2);
+      p(root, G.box, WOOD_D, 0, 2.2, 0.55, 0.14, 0.5, 0.14);
+      p(root, G.box, '#8f99a3', 0.25, 1.75, 0.55, 0.5, 0.36, 0.26);
+      p(root, G.box, '#d9b382', -0.6, 1.5, 0.0, 0.32, 0.4, 0.32);
+      a.float.push(root.children[root.children.length - 4]);
+      break;
+    }
+    case 'coal_mine': case 'copper_mine': case 'iron_mine': case 'silver_mine': case 'gold_mine': case 'crystal_mine': case 'rare_mineral_mine': {
+      const oreCol: Record<string, string> = { coal_mine: '#2c2f36', copper_mine: '#d9793e', iron_mine: '#b4c0cc', silver_mine: '#e8f2ff', gold_mine: '#ffd23c', crystal_mine: '#9b6bff', rare_mineral_mine: '#4be3f2' };
+      const ore = oreCol[type] || '#ffd23c';
+      const tier = type === 'rare_mineral_mine' || type === 'crystal_mine' ? 2 : type === 'gold_mine' || type === 'silver_mine' ? 1 : 0;
+      // hillside frame
+      p(root, G.box, STONE_D, 0, 0.2, 0.45, 2.5, 0.4, 1.5);
+      p(root, G.box, tier >= 1 ? METAL_D : STONE, 0, 1.05, 1.1, 2.7, 1.7, 0.4);
+      p(root, G.box, tier >= 1 ? METAL : '#a3abb3', 0, 1.95, 1.1, 2.9, 0.22, 0.5);
+      p(root, G.box, '#12151b', 0, 0.86, 0.88, 1.2, 1.3, 0.1);
+      for (const sx of [-1, 1]) p(root, G.box, WOOD_D, sx * 0.7, 0.95, 0.82, 0.18, 1.5, 0.22);
+      p(root, G.box, WOOD, 0, 1.72, 0.82, 1.72, 0.2, 0.3);
+      if (tier >= 1) for (let i = 0; i < 4; i++) p(root, G.box, METAL, (i % 2 ? 0.95 : -0.95), 0.5 + Math.floor(i / 2) * 0.7, 0.86, 0.1, 0.5, 0.1);
+      // ore boulders and crystal veins
+      for (let i = 0; i < 5; i++) p(root, G.icoLow, i % 3 === 0 ? ore : STONE, -1.25 + (i % 2) * 2.5 + (i > 1 ? 0 : 0), 0.42 + (i % 3) * 0.3, 0.4 + (i % 2) * 0.4, 0.34, 0.3, 0.34, i * 0.5, i * 0.9, 0);
+      p(root, G.ico, ore, 0.35, 0.5, 0.55, 0.26, 0.3, 0.26, 0, 0, 0, 'glow');
+      // rails and cart
+      p(root, G.box, '#3c4048', -0.25, 0.42, -0.2, 0.12, 0.08, 2.2);
+      p(root, G.box, '#3c4048', 0.15, 0.42, -0.2, 0.12, 0.08, 2.2);
+      const cart = grp(root, -0.05, 0.62, -0.9);
+      p(cart, G.box, METAL_D, 0, 0, 0, 0.78, 0.46, 1.0);
+      p(cart, G.box, METAL, 0, 0.24, 0, 0.84, 0.1, 1.06);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(cart, G.cyl, '#262a30', sx * 0.42, -0.22, sz * 0.34, 0.16, 0.08, 0.16, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 4; i++) p(cart, G.icoLow, ore, -0.2 + (i % 2) * 0.4, 0.28 + (i > 1 ? 0.1 : 0), -0.2 + Math.floor(i / 2) * 0.36, 0.2, 0.18, 0.2, i, i * 0.6, 0);
+      // mine lantern
+      p(root, G.box, WOOD_D, 1.05, 2.35, 0.8, 0.12, 0.5, 0.12);
+      const lamp = p(root, G.box, '#ffd36a', 1.05, 2.56, 0.8, 0.26, 0.3, 0.26, 0, 0, 0, 'glow');
+      a.glow.push(lamp);
+      a.spin.push(cart);
+      break;
+    }
     // MORE_STRUCTURES
     default: {
       p(root, G.box, WOOD, 0, 0.5, 0, 1.2, 1, 1.2);

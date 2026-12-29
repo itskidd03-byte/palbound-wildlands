@@ -63,6 +63,11 @@ export interface StructureData {
   crop?: number;
   poiId?: string;
   status?: string;
+  // resource mines
+  deposit?: string;
+  richness?: number;
+  remaining?: number;
+  capacity?: number;
 }
 export interface PlayerState {
   x: number; y: number; z: number;
@@ -83,6 +88,18 @@ export interface Stats {
   zombiesKilled: number;
   raidsSurvived: number;
   scannedRuins: number;
+  trades: number;
+  goldEarned: number;
+  banditsKilled: number;
+  eventsDone: number;
+  minesBuilt: number;
+  villagesFound: number;
+}
+export interface TraderState {
+  kind: string;
+  gold: number;
+  stock: Record<string, number>;
+  refreshAt: number;
 }
 export interface RaidState { lastDay: number; active: boolean; day: number; warned: boolean; endsAt: number }
 export interface GameState {
@@ -110,4 +127,10 @@ export interface GameState {
   raid: RaidState;
   explored: string[];
   sessionTime: number;
+  // living-world expansion
+  gold: number;
+  traders: Record<string, TraderState>;
+  clearedCamps: string[];
+  campStrength: Record<string, number>;
+  visitedVillages: string[];
 }

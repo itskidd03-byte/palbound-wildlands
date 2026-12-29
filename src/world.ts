@@ -5,12 +5,14 @@ import {
 } from './data';
 import { fbm2, noise2, noise3, hash2, hash3, clamp, smoothstep, RNG } from './core/rng';
 import { tileUV, type VoxelMaterials } from './textures';
+import { villageStyle, type DepositKind } from './social';
 
 const WS = WORLD_SIZE, CS = CHUNK_SIZE, WH = WORLD_HEIGHT;
 export type ChunkKey = string;
 export interface VoxelHit { x: number; y: number; z: number; nx: number; ny: number; nz: number; id: number; dist: number }
-export interface POI { id: string; kind: string; name: string; x: number; y: number; z: number; loot?: number; boss?: boolean; danger?: boolean; desc: string }
+export interface POI { id: string; kind: string; name: string; x: number; y: number; z: number; loot?: number; boss?: boolean; danger?: boolean; desc: string; live?: boolean; style?: string; camp?: string; biome?: string; extra?: string }
 export interface OreVein { y: number; ore: number }
+export interface DepositInfo { kind: DepositKind; richness: number; count: number; depth: number }
 
 interface SectionMeshes { opaque?: THREE.Mesh; water?: THREE.Mesh; emissive?: THREE.Mesh }
 interface Chunk {
@@ -37,7 +39,7 @@ export class World {
   readonly seed: number;
   readonly heights = new Uint16Array(WS * WS);
   readonly biomes = new Uint8Array(WS * WS);
-  readonly spawn = { x: 128.5, y: 220, z: 128.5 };
+  readonly spawn = { x: WS / 2 + 0.5, y: 220, z: WS / 2 + 0.5 };
   readonly pois: POI[] = [];
   readonly chunks = new Map<ChunkKey, Chunk>();
   readonly modified = new Map<string, number>();
@@ -108,7 +110,7 @@ export class World {
       const steps = Math.max(1, Math.floor(r * 0.8));
       for (let a = 0; a < steps; a++) {
         const ang = (a / steps) * Math.PI * 2;
-        const x = Math.floor(128 + Math.cos(ang) * r), z = Math.floor(128 + Math.sin(ang) * r);
+        const x = Math.floor(WS / 2 + Math.cos(ang) * r), z = Math.floor(WS / 2 + Math.sin(ang) * r);
         if (x < 10 || z < 10 || x > WS - 11 || z > WS - 11) continue;
         const b = this.biomes[x + z * WS];
         if (!good.has(b)) continue;
@@ -125,12 +127,12 @@ export class World {
     if (!best) {
       // deterministic fallback: pick the first walkable land column
       outer: for (let r = 0; r < 120; r += 2) for (let a = 0; a < 60; a++) {
-        const x = Math.floor(128 + Math.cos(a) * r), z = Math.floor(128 + Math.sin(a) * r);
+        const x = Math.floor(WS / 2 + Math.cos(a) * r), z = Math.floor(WS / 2 + Math.sin(a) * r);
         if (x < 4 || z < 4 || x > WS - 5 || z > WS - 5) continue;
         if (this.biomes[x + z * WS] !== 0 && this.heights[x + z * WS] > SEA_LEVEL + 1) { best = { x, z, score: 0 }; break outer; }
       }
     }
-    const bx = best?.x ?? 128, bz = best?.z ?? 128;
+    const bx = best?.x ?? WS / 2, bz = best?.z ?? WS / 2;
     this.spawn.x = bx + 0.5; this.spawn.z = bz + 0.5;
     this.spawn.y = this.heights[bx + bz * WS] + 1.05;
   }
@@ -153,11 +155,88 @@ export class World {
   // -------------------------------------------------------------------------
   // World features: ruins, villages, camps, dungeons, mineshafts
   // -------------------------------------------------------------------------
+  /** The deterministic ore veins of one column. Reused by chunk generation and the deposit survey. */
+  columnVeins(wx: number, wz: number): OreVein[] {
+    if (wx < 0 || wz < 0 || wx >= WS || wz >= WS) return [];
+    const ci = wx + wz * WS;
+    const h = this.heights[ci];
+    const veins: OreVein[] = [];
+    if (h < SEA_LEVEL + 1) return veins;
+    const rng = new RNG(Math.floor(hash2(wx, wz, this.seed + 1717) * 1e9));
+    const maxDepth = Math.max(6, h - 6);
+    for (let v = 0; v < 5; v++) {
+      const depth = 6 + Math.pow(rng.next(), 0.85) * (maxDepth - 8);
+      veins.push({ y: Math.floor(h - depth), ore: this.pickOre(depth, rng.next()) });
+    }
+    return veins;
+  }
+
+  static oreToDeposit(ore: number): DepositKind | null {
+    if (ore === B.COAL_ORE) return 'coal';
+    if (ore === B.COPPER_ORE) return 'copper';
+    if (ore === B.IRON_ORE) return 'iron';
+    if (ore === B.SILVER_ORE) return 'silver';
+    if (ore === B.GOLD_ORE) return 'gold';
+    if (ore === B.CRYSTAL || ore === B.AMETHYST_ORE) return 'crystal';
+    if (ore === B.PLATINUM_ORE || ore === B.DIAMOND_ORE || ore === B.EMERALD_ORE || ore === B.RUBY_ORE || ore === B.SAPPHIRE_ORE) return 'rare';
+    return null;
+  }
+
+  /** Strongest resource deposit in a column, or null when the column has no ore veins. */
+  depositAt(x: number, z: number): DepositInfo | null {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    const veins = this.columnVeins(xi, zi);
+    if (!veins.length) return null;
+    const h = this.heights[xi + zi * WS];
+    const counts = new Map<DepositKind, { n: number; top: number }>();
+    for (const v of veins) {
+      const k = World.oreToDeposit(v.ore);
+      if (!k) continue;
+      const c = counts.get(k) || { n: 0, top: 999 };
+      c.n++; c.top = Math.min(c.top, h - v.y);
+      counts.set(k, c);
+    }
+    let best: DepositInfo | null = null;
+    for (const [kind, c] of counts) {
+      const richness = clamp(0.6 + c.n * 0.45 + (hash2(xi, zi, this.seed + 6161) - 0.5) * 0.5 - Math.max(0, c.top - 40) * 0.003, 0.5, 2.5);
+      if (!best || richness > best.richness) best = { kind, richness: Math.round(richness * 100) / 100, count: c.n, depth: c.top };
+    }
+    return best;
+  }
+
+  /** Best matching deposit near a point (used to validate and tune resource mines). */
+  depositNear(x: number, z: number, kind: DepositKind, radius: number): { x: number; z: number; kind: DepositKind; richness: number; dist: number; depth: number } | null {
+    let best: { x: number; z: number; kind: DepositKind; richness: number; dist: number; depth: number } | null = null;
+    let bestScore = -Infinity;
+    const r = Math.ceil(radius);
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+      const dep = this.depositAt(x + dx, z + dz);
+      if (!dep || dep.kind !== kind) continue;
+      const score = dep.richness - dist * 0.06;
+      if (score > bestScore) { bestScore = score; best = { x: x + dx, z: z + dz, kind, richness: dep.richness, dist, depth: dep.depth }; }
+    }
+    return best;
+  }
+
+  /** True when the area has trees or is a wooded biome (logging camp suitability). */
+  nearTimber(x: number, z: number, radius: number): boolean {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    const b = this.columnBiome(xi, zi);
+    if (b.trees) return true;
+    for (let dz = -radius; dz <= radius; dz += 3) for (let dx = -radius; dx <= radius; dx += 3) {
+      const bb = this.columnBiome(xi + dx, zi + dz);
+      if (bb.trees && bb.treeChance > 0.02) return true;
+    }
+    return false;
+  }
+
   private findSite(rng: RNG, allowed: string[], minDist: number, maxDist: number, minFromSpawn = 24, rawClear = 8): { x: number; z: number; h: number } | null {
     for (let tries = 0; tries < 240; tries++) {
       const ang = rng.next() * Math.PI * 2;
       const r = minDist + rng.next() * (maxDist - minDist);
-      const x = Math.floor(128 + Math.cos(ang) * r), z = Math.floor(128 + Math.sin(ang) * r);
+      const x = Math.floor(WS / 2 + Math.cos(ang) * r), z = Math.floor(WS / 2 + Math.sin(ang) * r);
       if (x < rawClear || z < rawClear || x > WS - rawClear - 1 || z > WS - rawClear - 1) continue;
       if (Math.hypot(x - this.spawn.x, z - this.spawn.z) < minFromSpawn) continue;
       const bio = this.columnBiome(x, z);
@@ -188,51 +267,140 @@ export class World {
       this.pois.push({ id: `poi_${this.pois.length}`, kind, name, x, y, z, desc, ...extra });
     };
 
-    // ---- Villages ----------------------------------------------------------
-    const villageNames = ['Willowmere Ruins', 'Ashford Hollow', 'Mossbell Hamlet', 'Dunewatch Remains'];
-    for (let v = 0; v < 4; v++) {
-      const site = this.findSite(rng, ['plains', 'forest', 'highlands', 'pine_forest'], 26, 112, 28, 14);
+    // ---- Living villages & abandoned settlements ---------------------------
+    const blk = (key: string): number => (B as Record<string, number>)[key.toUpperCase()] ?? B.STONE_BRICKS;
+    const villagePlans: { biomes: string[]; style: string; abandoned?: boolean }[] = [
+      { biomes: ['plains', 'forest', 'jungle', 'pine_forest', 'highlands'], style: 'woodland' },
+      { biomes: ['mountain', 'highlands', 'pine_forest'], style: 'mountain' },
+      { biomes: ['desert'], style: 'desert' },
+      { biomes: ['plains', 'highlands', 'forest', 'jungle'], style: 'woodland' },
+      { biomes: ['snowy', 'pine_forest', 'mountain'], style: 'snow' },
+      { biomes: ['beach', 'plains', 'jungle'], style: 'coastal' },
+      { biomes: ['plains', 'highlands', 'forest', 'swamp'], style: 'frontier' },
+      { biomes: ['desert', 'volcanic', 'plains'], style: 'desert' },
+      { biomes: ['plains', 'highlands', 'mountain'], style: 'industrial' },
+      { biomes: ['highlands', 'plains', 'forest'], style: 'frontier' },
+      { biomes: ['plains', 'forest', 'highlands'], style: 'woodland', abandoned: true },
+      { biomes: ['plains', 'forest', 'highlands'], style: 'woodland', abandoned: true },
+    ];
+    const usedVillageNames = new Set<string>();
+    const buildVillage = (vx: number, vz: number, by: number, styleKey: string, abandoned: boolean): void => {
+      const st = villageStyle(styleKey);
+      const wall = blk(st.wall), frame = blk(st.frame), roof = blk(st.roof), roof2 = st.roof2 === 'steel_roof' ? B.METAL_BLOCK : blk(st.roof2), found = blk(st.foundation), path = blk(st.path);
+      const R = 17;
+      for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+        if (dx * dx + dz * dz > R * R) continue;
+        const wx = vx + dx, wz = vz + dz;
+        if (wx < 2 || wz < 2 || wx > WS - 3 || wz > WS - 3) continue;
+        const hh = this.heights[wx + wz * WS];
+        pos(wx, by - 1, wz, path);
+        for (let y = Math.min(hh + 1, by - 1); y < by - 1; y++) pos(wx, y, wz, found);
+        clearAbove(wx, wz, by, by + 13);
+      }
+      // plaza floor and central lantern monument
+      for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+        if (Math.abs(dx) + Math.abs(dz) > 4) continue;
+        pos(vx + dx, by - 1, vz + dz, path);
+      }
+      pos(vx, by, vz, B.STONE_BRICKS); pos(vx, by + 1, vz, abandoned ? B.MOSSY_STONE : B.CRYSTAL);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) pos(vx + dx, by, vz + dz, frame);
+      const house = (x0: number, z0: number, w: number, d: number): void => {
+        const doorSide = (x0 + w / 2) < 0 ? 'east' : 'west';
+        for (let dx = -1; dx <= w; dx++) for (let dz = -1; dz <= d; dz++) {
+          const wx = vx + x0 + dx, wz = vz + z0 + dz;
+          const inside = dx >= 0 && dz >= 0 && dx < w && dz < d;
+          if (inside) pos(wx, by, wz, wall === B.SANDSTONE || wall === B.PLANKS ? wall : found);
+          clearAbove(wx, wz, by + 1, by + 11);
+        }
+        for (let h = 1; h <= 3; h++) for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) {
+          const edgeX = dx === 0 || dx === w - 1, edgeZ = dz === 0 || dz === d - 1;
+          if (!edgeX && !edgeZ) continue;
+          const corner = edgeX && edgeZ;
+          if (h <= 2 && ((doorSide === 'east' && dx === w - 1 && dz === Math.floor(d / 2)) || (doorSide === 'west' && dx === 0 && dz === Math.floor(d / 2)))) continue;
+          let id: number = wall;
+          if (corner || h === 3) id = frame;
+          else if (h === 2 && ((edgeX && !edgeZ && dz === Math.floor(d / 2)) || (edgeZ && !edgeX && dx === Math.floor(w / 2)))) id = B.GLASS;
+          if (abandoned && rng.next() < 0.22) continue;
+          pos(vx + x0 + dx, by + h, vz + z0 + dz, id);
+        }
+        for (let dx = -1; dx <= w; dx++) for (let dz = -1; dz <= d; dz++) {
+          if (abandoned && rng.next() < 0.32) continue;
+          pos(vx + x0 + dx, by + 4, vz + z0 + dz, (dx + dz) % 2 === 0 ? roof : roof2);
+        }
+        for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) {
+          if (dx === 0 || dz === 0 || dx === w - 1 || dz === d - 1) {
+            if (abandoned && rng.next() < 0.45) continue;
+            pos(vx + x0 + dx, by + 5, vz + z0 + dz, roof2);
+          }
+        }
+        if (!abandoned) { pos(vx + x0, by + 6, vz + z0, B.STONE_BRICKS); pos(vx + x0, by + 7, vz + z0, B.CRYSTAL); }
+        // interior light and a little furniture block
+        pos(vx + x0 + Math.floor(w / 2), by + 3, vz + z0 + Math.floor(d / 2), abandoned ? B.AIR : B.CRYSTAL);
+        if (!abandoned) pos(vx + x0 + 1, by + 1, vz + z0 + 1, frame);
+      };
+      house(-10, -10, 5, 5); house(5, -11, 6, 5); house(-11, 5, 5, 6); house(5, 5, 6, 5);
+      // market stall
+      for (const [sx, sz] of [[-4, 2], [-2, 2], [-4, 4], [-2, 4]]) { pos(vx + sx, by, vz + sz, frame); pos(vx + sx, by + 1, vz + sz, frame); }
+      for (let sx = -4; sx <= -2; sx++) for (let sz = 2; sz <= 4; sz++) pos(vx + sx, by + 2, vz + sz, abandoned ? B.AIR : roof2);
+      pos(vx - 3, by + 1, vz + 3, B.PLANKS); pos(vx - 3, by + 2, vz + 3, abandoned ? B.AIR : B.CRYSTAL);
+      // storage shed
+      for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
+        pos(vx + 4 + dx, by, vz - 4 + dz, found); clearAbove(vx + 4 + dx, vz - 4 + dz, by + 1, by + 6);
+        if ((dx === 0 || dx === 2 || dz === 0 || dz === 2) && !(dx === 1 && dz === 2)) { pos(vx + 4 + dx, by + 1, vz - 4 + dz, wall); pos(vx + 4 + dx, by + 2, vz - 4 + dz, wall); }
+        pos(vx + 4 + dx, by + 3, vz - 4 + dz, roof);
+      }
+      if (!abandoned) pos(vx + 5, by + 1, vz - 3, B.PLANKS);
+      // farm plot
+      if (st.farms) for (let dx = 11; dx <= 14; dx++) for (let dz = -5; dz <= -2; dz++) {
+        pos(vx + dx, by - 1, vz + dz, B.MUD); clearAbove(vx + dx, vz + dz, by, by + 2);
+        if (rng.next() < 0.45) pos(vx + dx, by, vz + dz, B.BERRY_BUSH);
+      }
+      // defensive palisade with gates for frontier / desert / industrial settlements
+      if (st.walls) {
+        for (let a = 0; a < 96; a++) {
+          const ang = (a / 96) * Math.PI * 2;
+          const dx = Math.round(Math.cos(ang) * 15.5), dz = Math.round(Math.sin(ang) * 15.5);
+          if (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) continue;
+          clearAbove(vx + dx, vz + dz, by, by + 8); pos(vx + dx, by - 1, vz + dz, found);
+          const tower = Math.abs(dx) >= 10 && Math.abs(dz) >= 10;
+          const hgt = tower ? 5 : 3;
+          for (let y = 0; y < hgt; y++) pos(vx + dx, by + y, vz + dz, tower && y === hgt - 1 ? B.CRYSTAL : (a % 5 === 0 ? frame : wall));
+        }
+      }
+      // coastal pier
+      if (st.dock) {
+        for (let dz = 17; dz <= 24; dz++) for (let dx = -1; dx <= 1; dx++) {
+          clearAbove(vx + dx, vz + dz, by, by + 4); pos(vx + dx, by - 1, vz + dz, B.PLANKS);
+          if (dz === 24 && dx !== 0) for (let y = 1; y <= 4; y++) pos(vx + dx, by - 1 - y, vz + dz, B.OAK_LOG);
+        }
+      }
+      // extra lamp posts along the roads
+      if (!abandoned) for (const [lx, lz] of [[2, 10], [-2, -10], [10, -2], [-10, 2]]) {
+        clearAbove(vx + lx, vz + lz, by, by + 4);
+        pos(vx + lx, by, vz + lz, frame); pos(vx + lx, by + 1, vz + lz, frame); pos(vx + lx, by + 2, vz + lz, B.CRYSTAL);
+      }
+    };
+    for (let v = 0; v < villagePlans.length; v++) {
+      const plan = villagePlans[v];
+      let site = this.findSite(rng, plan.biomes, 36, WS / 2 - 30, 46, 22);
+      if (!site) site = this.findSite(rng, ['plains', 'forest', 'highlands', 'pine_forest', 'desert', 'jungle', 'snowy'], 36, WS / 2 - 30, 46, 22);
       if (!site) continue;
       const { x: vx, z: vz } = site;
       const by = site.h + 1;
-      const houses: [number, number, number, number][] = [[-6, -5, 5, 4], [4, -5, 5, 5], [-1, 4, 6, 4]];
-      for (const [ox, oz, w, d] of houses) {
-        const x0 = vx + ox, z0 = vz + oz;
-        for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) {
-          for (let fy = by - 4; fy <= by; fy++) pos(x0 + dx, fy, z0 + dz, rng.next() > 0.3 ? B.STONE_BRICKS : B.MOSSY_STONE);
-          pos(x0 + dx, by + 1, z0 + dz, B.PLANKS);
-          clearAbove(x0 + dx, z0 + dz, by + 2, by + 10);
-        }
-        for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) {
-          const edge = dx === 0 || dz === 0 || dx === w - 1 || dz === d - 1;
-          if (!edge) continue;
-          const corner = (dx === 0 || dx === w - 1) && (dz === 0 || dz === d - 1);
-          const door = dz === d - 1 && dx === Math.floor(w / 2);
-          const window = dz === 0 && dx === Math.floor(w / 2);
-          for (let h = 1; h <= 3; h++) {
-            if (door && h <= 2) continue;
-            if (window && h === 2) { pos(x0 + dx, by + 1 + h, z0 + dz, B.GLASS); continue; }
-            pos(x0 + dx, by + 1 + h, z0 + dz, corner ? B.OAK_LOG : (h === 3 ? B.STONE_BRICKS : B.PLANKS));
-          }
-        }
-        for (let dx = -1; dx <= w; dx++) for (let dz = -1; dz <= d; dz++) {
-          const inside = dx >= 0 && dz >= 0 && dx < w && dz < d;
-          if (inside) pos(x0 + dx, by + 5, z0 + dz, rng.next() > 0.35 ? B.BRICKS : B.STONE_BRICKS); else pos(x0 + dx, by + 5, z0 + dz, B.STONE_BRICKS);
-          if (dx >= 1 && dz >= 1 && dx < w - 1 && dz < d - 1) { pos(x0 + dx, by + 6, z0 + dz, B.BRICKS); pos(x0 + dx, by + 7, z0 + dz, B.BRICKS); }
-          clearAbove(x0 + dx, z0 + dz, by + 8, by + 14);
-        }
+      const st = villageStyle(plan.style);
+      buildVillage(vx, vz, by, plan.style, !!plan.abandoned);
+      const name = st.names.find(n => !usedVillageNames.has(n)) || `${st.names[0]} ${v + 1}`;
+      usedVillageNames.add(name);
+      if (plan.abandoned) {
+        poi('village', `${name} Ruins`, vx + 0.5, by + 1, vz + 1.8, 'An abandoned settlement. Search the cache and rebuild it as an outpost.', { loot: 2, style: st.key, biome: this.columnBiome(vx, vz).key });
+      } else {
+        poi('village', name, vx + 0.5, by + 1, vz + 1.8, `${st.label} settlement. Visit the traders, guards and villagers, and take village requests.`, { live: true, style: st.key, biome: this.columnBiome(vx, vz).key });
       }
-      // a little central well / plaza marker
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { pos(vx + dx, by, vz + dz, B.STONE_BRICKS); pos(vx + dx, by + 2, vz + dz, B.STONE_BRICKS); }
-      pos(vx, by + 1, vz - 1, B.WATER); pos(vx, by + 2, vz, B.AIR); pos(vx, by + 3, vz, B.AIR);
-      pos(vx + 2, by + 2, vz, B.MOSSY_STONE);
-      const name = villageNames[v % villageNames.length];
-      poi('village', name, vx + 0.5, by + 1, vz + 1.8, 'An abandoned village. Search the cache and rebuild it as an outpost.', { loot: 2 });
     }
 
     // ---- Ancient ruins -----------------------------------------------------
-    for (let i = 0; i < 7; i++) {
-      const site = this.findSite(rng, ['plains', 'forest', 'jungle', 'desert', 'highlands', 'mountain'], 20, 114, 20, 9);
+    for (let i = 0; i < 13; i++) {
+      const site = this.findSite(rng, ['plains', 'forest', 'jungle', 'desert', 'highlands', 'mountain', 'snowy', 'volcanic'], 24, WS / 2 - 24, 24, 10);
       if (!site) continue;
       const { x, z, h } = site;
       const by = h + 1;
@@ -248,29 +416,47 @@ export class World {
       poi('ruin', `Ancient Ruin ${i + 1}`, x + 0.5, by + 1, z + 2.2, 'Old stones and a humming crystal. Loot the relic cache.', { loot: 1 });
     }
 
-    // ---- Enemy camps -------------------------------------------------------
-    for (let i = 0; i < 3; i++) {
-      const site = this.findSite(rng, ['plains', 'forest', 'desert', 'volcanic', 'swamp', 'highlands'], 30, 116, 34, 8);
+    // ---- Bandit camps -------------------------------------------------------
+    const campNames = ['Ravenwood Camp', 'Cutthroat Hollow', 'Ashen Post', 'Red Dune Hideout', 'Wolfpine Camp', 'Mirefen Den', 'Highroad Redoubt', 'Cinder Hideout'];
+    for (let i = 0; i < 8; i++) {
+      const site = this.findSite(rng, ['plains', 'forest', 'desert', 'volcanic', 'swamp', 'highlands', 'pine_forest', 'mountain', 'snowy', 'jungle'], 34, WS / 2 - 26, 42, 12);
       if (!site) continue;
       const { x, z, h } = site;
       const by = h + 1;
-      for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
-        if (dx * dx + dz * dz <= 20) { pos(x + dx, by, z + dz, rng.next() > 0.3 ? B.ASH : B.BASALT); for (let y = by + 1; y <= by + 5; y++) pos(x + dx, y, z + dz, B.AIR); }
+      for (let dx = -9; dx <= 9; dx++) for (let dz = -9; dz <= 9; dz++) {
+        if (dx * dx + dz * dz > 72) continue;
+        pos(x + dx, by - 1, z + dz, rng.next() > 0.35 ? B.ASH : B.GRAVEL);
+        clearAbove(x + dx, z + dz, by, by + 9);
       }
-      for (let a = 0; a < 16; a++) {
-        if (a % 3 === 0) continue;
-        const px = x + Math.round(Math.cos((a / 16) * Math.PI * 2) * 5), pz = z + Math.round(Math.sin((a / 16) * Math.PI * 2) * 5);
-        const ph = 2 + Math.floor(rng.next() * 2);
-        for (let y = 1; y <= ph; y++) pos(px, by + y, pz, B.DARK_LOG);
-        pos(px, by + ph + 1, pz, B.OBSIDIAN);
+      // defensive palisade with gates
+      for (let a = 0; a < 64; a++) {
+        const ang = (a / 64) * Math.PI * 2;
+        const px = x + Math.round(Math.cos(ang) * 8), pz = z + Math.round(Math.sin(ang) * 8);
+        if (Math.abs(px - x) <= 1 || Math.abs(pz - z) <= 1) continue;
+        const ph = 2 + (a % 4 === 0 ? 1 : 0);
+        for (let y = 0; y < ph; y++) pos(px, by + y, pz, a % 4 === 0 ? B.BASALT : B.DARK_LOG);
+        if (a % 4 === 0) pos(px, by + ph, pz, B.OBSIDIAN);
       }
-      pos(x - 2, by + 1, z - 2, B.DARK_LOG); pos(x - 2, by + 2, z - 2, B.BASALT);
-      poi('camp', `Raider Camp ${i + 1}`, x + 0.5, by + 1, z + 1.6, 'A hostile camp. Zombies gather here at night. Break their cache!', { loot: 2, danger: true });
+      // tents (layered cloth blocks)
+      const tent = (tx: number, tz: number, cloth: number): void => {
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) pos(x + tx + dx, by, z + tz + dz, cloth);
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -1; dz <= 1; dz++) { if (Math.abs(dx) === 2) continue; pos(x + tx + dx, by + 1, z + tz + dz, cloth); }
+        for (let dx = -1; dx <= 1; dx++) pos(x + tx + dx, by + 2, z + tz, B.BRICKS);
+        pos(x + tx, by + 3, z + tz, B.DARK_LOG);
+      };
+      tent(-5, -5, B.BRICKS); tent(5, -5, B.PLANKS); tent(-5, 5, B.BRICKS);
+      // fire pit, watchtower and resource stockpile
+      pos(x, by, z, B.MAGMA); for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) pos(x + dx, by, z + dz, B.BASALT);
+      for (let y = 0; y < 5; y++) { pos(x + 4, by + y, z + 4, B.DARK_LOG); pos(x + 5, by + y, z + 4, B.DARK_LOG); pos(x + 4, by + y, z + 5, B.DARK_LOG); pos(x + 5, by + y, z + 5, B.DARK_LOG); }
+      for (let dx = 3; dx <= 6; dx++) for (let dz = 3; dz <= 6; dz++) { pos(x + dx, by + 5, z + dz, B.BASALT); if (dx === 3 || dx === 6 || dz === 3 || dz === 6) pos(x + dx, by + 6, z + dz, B.OBSIDIAN); }
+      pos(x + 4, by + 6, z + 4, B.CRYSTAL);
+      for (let dx = 0; dx < 2; dx++) for (let dz = 0; dz < 2; dz++) { pos(x + 1 + dx, by, z - 5 + dz, B.PLANKS); pos(x + 1 + dx, by + 1, z - 5 + dz, dx === 0 && dz === 0 ? B.STONE_BRICKS : B.PLANKS); }
+      poi('camp', campNames[i % campNames.length], x + 0.5, by + 1, z + 1.6, 'A bandit camp with tents, a watchtower, a fire pit and a loot cache guarded by bandits. Clear the camp for gold.', { loot: 2, danger: true, camp: 'bandit' });
     }
 
     // ---- Ancient groves ------------------------------------------------------
-    for (let i = 0; i < 3; i++) {
-      const site = this.findSite(rng, ['forest', 'plains', 'jungle', 'highlands'], 22, 108, 32, 7);
+    for (let i = 0; i < 5; i++) {
+      const site = this.findSite(rng, ['forest', 'plains', 'jungle', 'highlands', 'swamp'], 26, WS / 2 - 24, 36, 9);
       if (!site) continue;
       const { x, z, h } = site;
       const by = h + 1;
@@ -284,10 +470,10 @@ export class World {
     }
 
     // ---- Dungeons -----------------------------------------------------------
-    const dungeonNames = ['Hollow Deep', 'Sunken Vault'];
-    const dungeonFloors = [56, 26];
-    for (let i = 0; i < 2; i++) {
-      const site = this.findSite(rng, ['plains', 'forest', 'highlands', 'desert', 'pine_forest', 'mountain', 'jungle', 'snowy'], 34, 110, 46, 12);
+    const dungeonNames = ['Hollow Deep', 'Sunken Vault', 'Ember Crypt', 'Frost Barrow'];
+    const dungeonFloors = [60, 34, 48, 22];
+    for (let i = 0; i < 4; i++) {
+      const site = this.findSite(rng, ['plains', 'forest', 'highlands', 'desert', 'pine_forest', 'mountain', 'jungle', 'snowy', 'volcanic'], 42, WS / 2 - 26, 56, 14);
       if (!site) continue;
       const x0 = site.x - 5, z0 = site.z - 5, fy = dungeonFloors[i];
       const S = 11;
@@ -313,8 +499,8 @@ export class World {
     }
 
     // ---- Abandoned mineshafts ------------------------------------------------
-    for (let i = 0; i < 3; i++) {
-      const site = this.findSite(rng, ['plains', 'forest', 'highlands', 'mountain', 'desert', 'pine_forest'], 22, 110, 30, 16);
+    for (let i = 0; i < 6; i++) {
+      const site = this.findSite(rng, ['plains', 'forest', 'highlands', 'mountain', 'desert', 'pine_forest', 'snowy', 'volcanic'], 28, WS / 2 - 24, 38, 18);
       if (!site) continue;
       const surf = site.h, sy = Math.max(8, surf - 72 - i * 8);
       const x0 = site.x - 6, z0 = site.z, len = 30;
@@ -391,16 +577,8 @@ export class World {
       const h = this.heights[ci];
       const biome = BIOMES[this.biomes[ci]];
       const isWaterColumn = h < SEA_LEVEL;
-      // ore veins: 5 deterministic short veins per column
-      const veins: OreVein[] = [];
-      const rng = new RNG(Math.floor(hash2(wx, wz, seed + 1717) * 1e9));
-      const maxDepth = Math.max(6, h - 6);
-      if (!isWaterColumn) {
-        for (let v = 0; v < 5; v++) {
-          const depth = 6 + Math.pow(rng.next(), 0.85) * (maxDepth - 8);
-          veins.push({ y: Math.floor(h - depth), ore: this.pickOre(depth, rng.next()) });
-        }
-      }
+      // ore veins: the same deterministic 5 veins per column that the deposit survey reads
+      const veins: OreVein[] = isWaterColumn ? [] : this.columnVeins(wx, wz);
       const topSnow = biome.id === 9 && h > SEA_LEVEL + 32;
       for (let y = 0; y <= 255; y++) {
         let id: number = B.AIR;
@@ -432,6 +610,25 @@ export class World {
     let feat = this.chunkFeatures.get(this.chunkKey(cx, cz));
     if (feat) for (const [lx, y, lz, id] of feat) data[(y << 8) | (lz << 4) | lx] = id;
     this.decorateTrees(ch, feat ? feat : null);
+    // visible surface ore boulders mark rich deposits (survey clue for prospectors)
+    for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++) {
+      const wx = cx * CS + lx, wz = cz * CS + lz, ci = wx + wz * WS;
+      const b = this.biomes[ci];
+      if (b === 0 || b === 1) continue;
+      const h = this.heights[ci];
+      if (h < SEA_LEVEL + 1 || h > WH - 5) continue;
+      const dep = this.depositAt(wx, wz);
+      if (!dep) continue;
+      const roll = hash2(wx, wz, seed + 919);
+      if (roll > 0.055 * dep.richness) continue;
+      const oreId = dep.kind === 'coal' ? B.COAL_ORE : dep.kind === 'copper' ? B.COPPER_ORE : dep.kind === 'iron' ? B.IRON_ORE
+        : dep.kind === 'silver' ? B.SILVER_ORE : dep.kind === 'gold' ? B.GOLD_ORE : dep.kind === 'crystal' ? B.CRYSTAL
+        : [B.DIAMOND_ORE, B.EMERALD_ORE, B.RUBY_ORE, B.SAPPHIRE_ORE, B.PLATINUM_ORE][Math.floor(hash2(wx, wz, seed + 77) * 5) % 5];
+      for (let yy = h + 1; yy <= h + 2; yy++) {
+        const idx = (yy << 8) | (lz << 4) | lx;
+        if (data[idx] === B.AIR) data[idx] = oreId; else break;
+      }
+    }
   }
 
   private decorateTrees(ch: Chunk, _feat: [number, number, number, number][] | null): void {
@@ -866,7 +1063,7 @@ export class World {
     const ctx = c.getContext('2d')!;
     const img = ctx.createImageData(160, 160);
     for (let py = 0; py < 160; py++) for (let px = 0; px < 160; px++) {
-      const x = Math.min(WS - 1, Math.floor(px * 1.6)), z = Math.min(WS - 1, Math.floor(py * 1.6));
+      const x = Math.min(WS - 1, Math.floor(px * WS / 160)), z = Math.min(WS - 1, Math.floor(py * WS / 160));
       const b = this.biomes[x + z * WS];
       const h = this.heights[x + z * WS];
       const col = BIOMES[b].color;

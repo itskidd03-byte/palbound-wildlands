@@ -1,6 +1,6 @@
 # PALBOUND: WILDLANDS
 
-An original, playable 3D voxel survival sandbox for Android browsers and desktop. Mine a living 256 × 256 × 256 block world, catch 180 elemental Pals, build and automate a Palbox base, craft through metal and Pal Alloy tiers, and survive night zombies and base raids.
+An original, playable 3D voxel survival sandbox for Android browsers and desktop. Explore a 512 × 512 × 256 block open world with living villages, traders and a gold economy, automated resource mines worked by Pals, roaming bandit factions and camps, dynamic world events, 180 elemental Pals with wild routines, a Palbox base, crafting and night survival.
 
 - **Play (GitHub Pages):** https://itskidd03-byte.github.io/palbound-wildlands/
 - **Asset library (live):** https://itskidd03-byte.github.io/palbound-wildlands/library.html
@@ -11,9 +11,21 @@ An original, playable 3D voxel survival sandbox for Android browsers and desktop
 ## What is in the game
 
 **World**
-- 256 × 256 footprint with 256 height levels; sea level 200, unbreakable bedrock at depth 200.
+- 512 × 512 footprint with 256 height levels; sea level 200, unbreakable bedrock at depth 200.
 - 12 biomes: ocean, beach, plains, forest, pine highlands, jungle, desert, swamp, tundra, mountains, volcanic Cinderpeak and highlands.
 - Trees, cacti, berry bushes, flowers, ore veins (coal, copper, iron, silver, gold, platinum, amethyst, ruby, sapphire, emerald, diamond, obsidian, ancient crystal, legendary ore), caves, worm tunnels, underground lakes, deep lava, villages, ruins, enemy camps, Pal groves, dungeons and abandoned mineshafts.
+- 10 living villages + 2 abandoned settlements, 13 ruins, 8 bandit camps, 4 Pal groves, 4 dungeons and 6 abandoned mineshafts are generated across the map.
+- Visible surface ore boulders mark rich deposits; aim at ore to read the deposit clue, and caves expose deeper veins. Deposits are tied to real underground ore veins and have finite remaining capacity.
+
+**Living world expansion**
+- **Villages & NPCs:** seven architectural styles (woodland timber, mountain, desert sandstone, snow, coastal with pier, walled frontier fort, industrial metal town) with 3D houses, market stall, storage shed, farm plot, palisade, lamp posts and plaza crystal. Each village spawns 2 guards, 4 residents with jobs and schedules (farm, work, errands, guard patrol, sleep at night), an elder and 1–2 specialist traders. Villagers flee threats and guards fight raiders.
+- **Traders & gold:** Wood, Mineral, Pal Material, General and Advanced merchants; each has own shop stock, gold balance and refresh timer. Buy and sell through the Trade panel (Sell 1 / Sell all). Base item values scale by rarity; gold coins are a persisted inventory currency shown in the HUD gold line and the Pack panel. Gold comes from trading, bandit loot, camp leaders, dynamic events and dungeons.
+- **Resource mines:** nine placeable extraction structures (Wood Logging Camp, Stone Quarry, Coal, Copper, Iron, Silver, Gold, Crystal and Rare Mineral Mine) in the new Mining build category. Ore mines must stand inside Palbox territory within 7 blocks of a matching deposit; the Quarry and Logging Camp work on any flat ground. The mine interface (interact with E) shows resource type, deposit richness, remaining capacity, extraction speed, assigned Pals, worker slots, production per minute, storage, upgrade level (1–5) and delivery status, with assign/unassign and upgrade buttons. Output is delivered to the base storage; upgrades raise speed (+35% per level), worker cap and storage (+30).
+- **Pals at mines:** assigned Pals walk to the mine and animate while working. Earth (+50%), Electric (+25%), powered Generator (+20%), Fire (smelts ore into ingots while mining), Water, Dark (extra secondary finds), and Handiwork / Mining / Lumbering / Transporting aptitudes speed up extraction, delivery and upgrades; higher levels and morale raise yield.
+- **Bandits:** scavengers, raiders, heavy armored bandits, archers, scouts, captains, leaders and boss warlords. Camps contain palisades, tents, a fire pit, watchtower, stockpile and loot cache with a leader. Bandits patrol, guard camps, fight Pals, zombies and village guards, raid villages, mines and the player. Defeating a camp leader clears the camp for a gold reward; camps grow stronger over days. Some groups spawn neutral and turn hostile when provoked.
+- **Wild Pals:** three temperaments (peaceful, territorial, aggressive). Peaceful Pals wander, forage, drink, rest, move in groups, flee from the player and defend themselves when cornered. Territorial and aggressive Pals guard their homes, chase the player, hunt nearby wildlife, fight bandits and zombies, and deal more damage at night. Alpha, elite and legendary species exist; species rarity varies by biome, time of day and weather. Pairs reproduce naturally.
+- **Dynamic events:** merchant caravans, bandit caravans, village attacks by aggressive Pals, village requests for help against bandits, bandit raids on mines, Pal migrations, rare storm Pals, zombie hordes, and Alpha Pals guarding rich deposits. Each event shows a HUD banner and timer; hostiles are tagged, and defeating them (or capturing the Alpha) pays gold, XP and event progress. Events clean up when resolved or expired.
+- **Distant simulation:** traders restock and refill gold, bandit camps strengthen over days, and cleared camps stay cleared while you are far away. Distant NPCs despawn beyond streaming range and repopulate with schedules intact when you return.
 - Chunked terrain with streaming, dirty-chunk remeshing, LOD-style view distance by quality setting, animated water, weather (rain, snow, ash), clouds, dynamic day/night cycle, stars, fog, shadows and a pool of torch/station lights.
 - Every terrain block can be mined or placed. Blocks have hardness, tool tier, drops and noise. Overhangs must be supported (6-block support rule) or they collapse.
 
@@ -29,9 +41,9 @@ An original, playable 3D voxel survival sandbox for Android browsers and desktop
 - Recipes need the matching station placed nearby; craft timers show live progress.
 
 **Building**
-- 56 voxel block types and 29 structures (Palbox, 12 crafting stations, Pal Bed, Feed Box, Farm Plot, Mining Station, Logging Station, Generator, Cooler, Warehouse, Healing Station, Breeding Facility, Incubator, Training Dummy, Turret, Spike Trap, Watchtower, Standing Torch, Campfire, plus loot caches).
+- 56 voxel block types and 38 structures (Palbox, 12 crafting stations, 9 resource mines, Pal Bed, Feed Box, Farm Plot, Mining Station, Logging Station, Generator, Cooler, Warehouse, Healing Station, Breeding Facility, Incubator, Training Dummy, Turret, Spike Trap, Watchtower, Standing Torch, Campfire, plus loot caches).
 - Free placement of blocks and structures with a ghost preview, rotation, ground and clearance checks, support rules and cost payment.
-- BUILD menu categories: All, Wood, Stone, Earth, Brick, Metal, Advanced, Glass, Decoration, Production, Pal, Farming, Automation, Defense.
+- BUILD menu categories: All, Wood, Stone, Earth, Brick, Metal, Advanced, Glass, Decoration, Production, Pal, Farming, Automation, Defense, Mining.
 
 **Pals (180 species)**
 - 12 low-poly archetypes × 15 two-element combinations = 180 species with unique names, numbers, palettes, base stats, work abilities, rarity, capture rate, habitat, descriptions and drops. Each has one or two of 9 elements: Grass, Water, Fire, Earth, Electric, Ice, Dark, Flying, Neutral.
@@ -73,13 +85,14 @@ src/game.ts                game loop, player, combat, Pals, base tick, zombies, 
 src/world.ts               voxel world generation, chunk meshing/streaming, raycasting, map canvas
 src/data.ts                blocks, items, recipes, structures, biomes, Palbox levels, objectives
 src/paldata.ts             180 species and stat/trait/drop helpers
-src/models.ts              low-poly Pal, zombie, player and tool builders + creature animation
-src/structures.ts          structure builders and animation handles
+src/models.ts              low-poly Pal, zombie, player, humanoid NPC and tool builders + creature animation
+src/structures.ts          structure builders and animation handles (including mine structures)
+src/social.ts              expansion data: item values, traders, bandits, village styles, mine info, temperaments, events
 src/textures.ts            procedural 64-tile texture atlas and materials
 src/audio.ts               WebAudio synthesized effects and adaptive soundtrack
 src/save.ts                save/load/new game state
 src/ui/ui.ts               HUD, panels, menu, loading, touch controls, minimap
-src/ui/panels.ts           inventory/crafting, build, Pals/Palbox/Base/Breeding/Codex, help, settings
+src/ui/panels.ts           inventory/crafting, build, Pals/Palbox/Base/Breeding/Codex, trade, mine, help, settings
 src/ui/icons.ts            inline SVG icon set
 public/assets/*.svg        original hero, logo and showcase art
 public/library.html        live original asset library and reference list
@@ -111,7 +124,7 @@ The workflow in `.github/workflows/pages.yml` runs `npm ci && npm run build` and
 
 ## Known limits
 
-- The world is 256 × 256 × 256 blocks (not endlessly expanding); it streams chunks around the player.
+- The world is 512 × 512 × 256 blocks (not endlessly expanding); it streams chunks around the player.
 - Pals are built from 12 body archetypes re-coloured and stat-varied across 180 species; they are not 180 hand-sculpted meshes.
 - Water is not simulated as flowing fluids; oceans, lakes and rivers are static water blocks with an animated surface shader.
 - Touch controls and performance are tuned by heuristics for phones; actual frame rate depends on the device and quality preset.

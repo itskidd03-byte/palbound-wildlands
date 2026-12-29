@@ -29,11 +29,17 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     stats: {
       woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0,
       deepest: 0, blocksPlaced: 0, zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0,
+      trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0, minesBuilt: 0, villagesFound: 0,
     },
     visitedBiomes: [],
     raid: { lastDay: 0, active: false, day: 0, warned: false, endsAt: 0 },
     explored: [],
     sessionTime: 0,
+    gold: 0,
+    traders: {},
+    clearedCamps: [],
+    campStrength: {},
+    visitedVillages: [],
   };
 }
 
@@ -60,6 +66,11 @@ export function loadState(): GameState | null {
     s.raid = { ...(s.raid || {}), lastDay: s.raid?.lastDay ?? 0, active: s.raid?.active ?? false, day: s.raid?.day ?? 0, warned: s.raid?.warned ?? false, endsAt: s.raid?.endsAt ?? 0 };
     s.codex ||= {}; s.pals ||= []; s.bases ||= []; s.structures ||= []; s.placed ||= []; s.explored ||= [];
     s.craftingUnlocks ||= []; s.bossKills ||= []; s.visitedBiomes ||= [];
+    // living-world expansion migrations (older saves keep all existing progress)
+    s.gold = typeof s.gold === 'number' && Number.isFinite(s.gold) ? s.gold : 0;
+    s.traders ||= {}; s.clearedCamps ||= []; s.campStrength ||= {}; s.visitedVillages ||= [];
+    const defStats = { woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0, deepest: 0, blocksPlaced: 0, zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0, trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0, minesBuilt: 0, villagesFound: 0 };
+    s.stats = { ...defStats, ...(s.stats || {}) };
     return s;
   } catch {
     return null;

@@ -11,23 +11,32 @@ import {
 } from './paldata';
 import { World, type VoxelHit, type POI } from './world';
 import {
-  buildPlayerModel, buildPalModel, buildZombieModel, buildToolMesh, animateCreature, makeGhost, G,
+  buildPlayerModel, buildPalModel, buildZombieModel, buildHumanModel, buildToolMesh, animateCreature, makeGhost, G,
   type CreatureModel, type ZombieType,
 } from './models';
+import {
+  TRADER_DEFS, TRADER_KINDS, traderAccepts, itemValue, BANDIT_DEFS, villageGuardDef, villagerDef, villageStyle,
+  MINE_INFO, isMineType, MINE_MAX_LEVEL, mineWorkerCap, mineSpeedMult, mineStorageCap, mineUpgradeCost,
+  palTemperament, TEMPER_LABELS, EVENT_DEFS, EVENT_KINDS, type TraderKind, type BanditType, type Temperament, type WorldEventKind, type DepositKind,
+} from './social';
 import { buildStructureModel, type StructureAnim } from './structures';
 import { createVoxelMaterials, type VoxelMaterials } from './textures';
 import { AudioFX } from './audio';
 import { UI } from './ui/ui';
 import { createNewState, loadState, saveState, hasSave } from './save';
 import { clamp, smoothstep, hash2, hashString, RNG, dist2d } from './core/rng';
-import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData } from './types';
+import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData, TraderState } from './types';
 
 const CS = 16;
 const ELEMENT_LIST = ['grass', 'fire', 'water', 'earth', 'electric', 'ice', 'dark', 'flying', 'neutral'] as const;
 
 interface Mob {
   uid: string;
-  kind: 'wildpal' | 'pal' | 'zombie';
+  kind: 'wildpal' | 'pal' | 'zombie' | 'npc';
+  // expansion: wild Pal temperament + NPC (villager, trader, guard, bandit) data
+  temper?: Temperament; behavior?: string; behaviorT?: number;
+  npcType?: string; faction?: 'village' | 'bandit'; npcHome?: string; npcRole?: string; traderId?: string;
+  villagePoiId?: string; ranged?: boolean; eventTag?: string; lootTier?: number; scheduleSpot?: number;
   speciesId?: string;
   species?: PalSpecies;
   ztype?: ZombieType;
@@ -52,6 +61,7 @@ interface Projectile {
   group: THREE.Group; x: number; y: number; z: number; vx: number; vy: number; vz: number;
   life: number; kind: 'orb' | 'arrow' | 'sphere'; dmg: number; speed: number;
   target?: Mob; source: string; alive: boolean; onArrive?: () => void; age: number;
+  forPlayer?: boolean;
 }
 interface FX { mesh: THREE.Object3D; vx: number; vy: number; vz: number; life: number; maxLife: number; grav: number; spin: number }
 interface StructInst { data: StructureData; obj: THREE.Group; anim: StructureAnim; light?: { color: string; intensity: number; dist: number }; baseY: number; seed: number }
@@ -129,6 +139,12 @@ export class Game {
   palMobs = new Map<string, Mob>();
   wildMobs: Mob[] = [];
   zombies: Mob[] = [];
+  npcs: Mob[] = [];
+  /** Session memory of defeated or despawned NPC keys (cleared camps persist in state). */
+  deadNpcs = new Set<string>();
+  /** Active dynamic world event (runtime only; rewards and cleared camps persist in state). */
+  event: { kind: WorldEventKind; title: string; desc: string; x: number; z: number; endsAt: number; total: number; resolved: boolean; reward: boolean; poiId?: string; baseId?: string; structureId?: string } | null = null;
+  private eventNextT = 38; private eventT = 0; private npcSpawnT = 2; private distantT = 0; private npcThinkT = 0;
   projectiles: Projectile[] = [];
   fxs: FX[] = [];
   activeBoss: Mob | null = null;
@@ -138,6 +154,7 @@ export class Game {
   private aimMob: Mob | null = null;
   private aimMobHitY = 0;
   private nearestStruct: StructInst | null = null;
+  private nearestNpc: Mob | null = null;
   private targetBox!: THREE.LineSegments;
   private targetText = '';
   private promptText: string | null = null;
@@ -418,8 +435,9 @@ export class Game {
 
   private disposeSession(): void {
     this.cancelPlacing();
-    for (const m of [...this.wildMobs, ...this.zombies, ...this.palMobs.values()]) this.removeMob(m);
-    this.wildMobs = []; this.zombies = []; this.palMobs.clear();
+    for (const m of [...this.wildMobs, ...this.zombies, ...this.npcs, ...this.palMobs.values()]) this.removeMob(m);
+    this.wildMobs = []; this.zombies = []; this.npcs = []; this.palMobs.clear();
+    this.event = null; this.eventNextT = 38; this.npcSpawnT = 2; this.distantT = 0;
     for (const p of this.projectiles) this.scene.remove(p.group);
     this.projectiles = [];
     for (const f of this.fxs) this.scene.remove(f.mesh);
@@ -565,6 +583,9 @@ export class Game {
     this.updatePlacing();
     this.updateActionInput(dt);
     this.updateWildPals(dt, now);
+    this.updateNpcs(dt, now);
+    this.updateEvents(dt);
+    this.updateDistant(dt);
     this.updatePalWorkers(dt, now);
     this.updateZombies(dt, now);
     this.updateDefenses(dt);
@@ -1040,7 +1061,7 @@ export class Game {
     }
     // pick a mob under the reticle (for labels, attacks and sphere aiming)
     let bestDot = 0; let bestMob: Mob | null = null;
-    for (const m of [...this.wildMobs, ...this.zombies]) {
+    for (const m of [...this.wildMobs, ...this.zombies, ...this.npcs]) {
       if (m.state === 'capturing') continue;
       const vx = m.x - this.camera.position.x, vy = (m.y + m.height * 0.52 + m.model.hover) - this.camera.position.y, vz = m.z - this.camera.position.z;
       const d = Math.hypot(vx, vy, vz);
@@ -1049,7 +1070,7 @@ export class Game {
       const need = d < 7 ? 0.925 : d < 16 ? 0.968 : 0.98;
       if (dot < need) continue;
       if (this.aimHit && this.aimHit.dist < d - 1.2) continue;
-      const bonus = m.kind === 'zombie' ? 0.012 : 0;
+      const bonus = m.kind === 'zombie' || m.kind === 'npc' ? 0.012 : 0;
       if (dot + bonus > bestDot) { bestDot = dot + bonus; bestMob = m; }
     }
     this.aimMob = bestMob;
@@ -1061,6 +1082,14 @@ export class Game {
       if (d < nearD && Math.abs((s.data.y + 0.8) - (p.y + 0.8)) < 3.0) { nearD = d; near = s; }
     }
     this.nearestStruct = near;
+    // nearest villager or trader to talk / trade with
+    let nearNpc: Mob | null = null; let nearNpcD = 3.8;
+    for (const n of this.npcs) {
+      if (n.faction !== 'village' || n.hp <= 0) continue;
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if (d < nearNpcD && Math.abs(n.y - p.y) < 3.2) { nearNpcD = d; nearNpc = n; }
+    }
+    this.nearestNpc = nearNpc;
     // target box + labels
     if (!this.placing && this.aimHit && !this.aimMob) {
       this.targetBox.visible = true;
@@ -1074,22 +1103,28 @@ export class Game {
       label = `${this.placing.entry.name} — ${!afford ? 'Missing materials' : this.placing.valid ? 'Ready to place' : 'Cannot place here'}`;
     } else if (this.aimMob) {
       const m = this.aimMob;
-      const rarity = m.kind === 'wildpal' ? PAL_RARITY[m.rarity] : '';
+      const rarity = m.kind === 'wildpal' ? PAL_RARITY[m.rarity] : m.kind === 'npc' && m.faction === 'bandit' ? 'Bandit' : m.kind === 'npc' ? 'Friendly' : '';
       const stars = m.boss ? '★ BOSS · ' : '';
-      label = `${stars}${m.name}  Lv.${m.level}  HP ${Math.ceil(m.hp)}/${m.maxHp}  [${m.elements.map(e => ELEMENT_NAMES[e]).join('/')}]${rarity ? ' · ' + rarity : ''}`;
+      const temper = m.kind === 'wildpal' && m.temper ? ` · ${TEMPER_LABELS[m.temper]}` : '';
+      label = `${stars}${m.name}  Lv.${m.level}  HP ${Math.ceil(m.hp)}/${m.maxHp}  [${m.elements.map(e => ELEMENT_NAMES[e]).join('/')}]${rarity ? ' · ' + rarity : ''}${temper}`;
     } else if (this.aimHit) {
       const def = BLOCKS[this.aimHit.id];
       const key = `${this.aimHit.x},${this.aimHit.y},${this.aimHit.z}`;
       const pct = this.mining.key === key ? ` · ${Math.round(this.mining.progress * 100)}%` : '';
       let need = '';
       if (def.tier > 0 && (!tool || tool.tier < def.tier)) need = ` · Needs ${TOOL_TIER_NAMES[def.tier] || 'stronger'} ${def.tool === 'axe' ? 'axe' : def.tool === 'shovel' ? 'shovel' : 'pickaxe'}`;
-      label = `${def.name}${pct}${need}`;
+      const dep = World.oreToDeposit(this.aimHit.id);
+      const depTxt = dep ? ` · ${dep} deposit clue` : '';
+      label = `${def.name}${pct}${need}${depTxt}`;
     }
     this.setTargetText(label);
     // interaction prompt
     let prompt: string | null = null;
     if (this.placing) {
       prompt = this.isTouch ? `PLACE: build  ·  ROTATE  ·  B/CANCEL to stop` : `Left click / Right click: build  ·  R: rotate  ·  B or Esc: cancel`;
+    } else if (nearNpc) {
+      const verb = nearNpc.npcType?.startsWith('trader') ? 'Trade with' : 'Talk to';
+      prompt = `${this.isTouch ? 'INTERACT' : 'E'} · ${verb} ${nearNpc.name}`;
     } else if (near) {
       const verb = this.promptVerb(near.data.type);
       if (verb) prompt = `${this.isTouch ? 'INTERACT' : 'E'} · ${verb} ${STRUCTURE_DEFS[near.data.type]?.name || near.data.type}`;
@@ -1098,6 +1133,7 @@ export class Game {
   }
 
   private promptVerb(type: string): string | null {
+    if (isMineType(type)) return 'Inspect';
     if (type === 'palbox') return 'Open';
     if (type === 'loot_cache') return 'Search';
     if (type === 'bed') return 'Rest in';
@@ -1129,8 +1165,9 @@ export class Game {
     const p = this.state.player;
     const fx = -Math.sin(p.camYaw), fz = -Math.cos(p.camYaw);
     let best: Mob | null = null; let bestD = range;
-    for (const m of [...this.zombies, ...this.wildMobs]) {
+    for (const m of [...this.zombies, ...this.wildMobs, ...this.npcs]) {
       if (m.state === 'capturing') continue;
+      if (m.kind === 'npc' && m.faction !== 'bandit') continue;
       const dx = m.x - p.x, dz = m.z - p.z;
       const d = Math.hypot(dx, dz);
       if (d > bestD || Math.abs(m.y - p.y) > 2.7) continue;
@@ -1300,6 +1337,13 @@ export class Game {
         if (!this.isBlockFree(bx, baseY + 2, bz)) valid = false;
       }
       if (pl.id === 'watchtower' || pl.id === 'palbox') if (!this.isBlockFree(bx, baseY + 2, bz)) valid = false;
+      if (isMineType(pl.id)) {
+        const info = MINE_INFO[pl.id];
+        const base = this.state.bases.find(b => b.id === this.assignBaseFor(ax, az, baseY));
+        if (!base) valid = false; // resource mines must stand inside a Palbox territory
+        else if (info.deposit !== 'timber' && info.deposit !== 'quarry' && !this.world.depositNear(bx, bz, info.deposit as DepositKind, 7)) valid = false;
+        if (!this.isBlockFree(bx, baseY + 2, bz)) valid = false;
+      }
       pl.tx = ax; pl.ty = baseY; pl.tz = az; pl.px = ax; pl.pz = az;
       pl.ghost.position.set(ax, baseY, az);
       pl.ghost.rotation.y = pl.rot * Math.PI / 2;
@@ -1311,7 +1355,7 @@ export class Game {
 
   placeCurrent(): void {
     const pl = this.placing;
-    if (!pl || !pl.valid) { if (pl) { this.audio.error(); this.throttledToast('Cannot place there. Check ground, distance and materials.', 'placefail'); } return; }
+    if (!pl || !pl.valid) { if (pl) { this.audio.error(); this.throttledToast(isMineType(pl.id) && pl.kind === 'structure' ? 'Resource mines need flat ground inside a Palbox territory and, for ore mines, a matching deposit within 7 blocks.' : 'Cannot place there. Check ground, distance and materials.', 'placefail'); } return; }
     if (!payFromMap(pl.entry.cost, this.state.inv)) { this.throttledToast('Missing materials.', 'placefail'); return; }
     this.syncHotbarEmpty();
     if (pl.kind === 'block') {
@@ -1322,6 +1366,19 @@ export class Game {
         baseId = this.createBase(pl.tx, pl.ty, pl.tz);
       } else baseId = this.assignBaseFor(pl.tx, pl.tz, pl.ty);
       const data: StructureData = { id: uid(), type: pl.id, x: pl.tx, y: pl.ty, z: pl.tz, rot: pl.rot, baseId };
+      if (isMineType(pl.id)) {
+        const info = MINE_INFO[pl.id];
+        const base = baseId ? this.state.bases.find(b => b.id === baseId) : undefined;
+        let richness = 1;
+        if (info.deposit === 'timber') richness = this.world.nearTimber(pl.tx, pl.tz, 8) ? 1.3 : 0.8;
+        else if (info.deposit === 'quarry') richness = 0.9 + (base?.level || 1) * 0.08;
+        else { const dep = this.world.depositNear(Math.floor(pl.tx), Math.floor(pl.tz), info.deposit as DepositKind, 7); richness = dep ? dep.richness : 1; }
+        richness = Math.round(richness * 100) / 100;
+        data.deposit = info.deposit; data.richness = richness; data.remaining = Math.round(richness * 650); data.tier = 1;
+        this.state.stats.minesBuilt++;
+        this.unlock('mine_built');
+        this.ui.toast(`${STRUCTURE_DEFS[pl.id]?.name || 'Mine'} built. Interact with it (E) to inspect output and assign Pals.`, 'good');
+      }
       this.state.structures.push(data);
       this.spawnStructureRuntime(data);
       this.state.stats.blocksPlaced++;
@@ -1646,9 +1703,12 @@ export class Game {
   interact(): void {
     if (this.mode !== 'playing' || this.ui.modalOpen) return;
     if (this.placing) { this.placeCurrent(); return; }
+    const npc = this.nearestNpc;
+    if (npc && npc.hp > 0) { this.interactNpc(npc); return; }
     const s = this.nearestStruct;
     if (!s) return;
     const type = s.data.type;
+    if (isMineType(type)) { this.audio.door(); this.ui.openPanel('mine', { mineId: s.data.id }); return; }
     if (type === 'loot_cache') { this.openLoot(s); return; }
     if (type === 'farm_plot') { this.cycleFarmCrop(s); return; }
     if (type === 'bed') { this.sleepInBed(s); return; }
@@ -2031,47 +2091,87 @@ export class Game {
     animateCreature(m.model, t, m.splash, mode, dt);
   }
 
-  private spawnWildPal(): void {
-    if (!this.world || !this.state) return;
+  private spawnWildPal(opts: { species?: PalSpecies; x?: number; z?: number; level?: number; boss?: boolean; temper?: Temperament; eventTag?: string; baby?: boolean; homeX?: number; homeZ?: number; quiet?: boolean } = {}): Mob | null {
+    if (!this.world || !this.state) return null;
     const q = QUALITY_SETTINGS[this.state.settings.quality];
-    if (this.wildMobs.length >= q.wildPals) return;
+    if (!opts.x && this.wildMobs.length >= q.wildPals) return null;
     const p = this.state.player;
     for (let tries = 0; tries < 12; tries++) {
-      const ang = Math.random() * Math.PI * 2, r = 13 + Math.random() * 17;
-      const x = clamp(p.x + Math.cos(ang) * r, 5, WORLD_SIZE - 6), z = clamp(p.z + Math.sin(ang) * r, 5, WORLD_SIZE - 6);
-      const top = this.surfaceSpawnPoint(x, z);
-      if (top === null) continue;
+      let x: number, z: number, top: number | null;
+      if (opts.x !== undefined && opts.z !== undefined) {
+        x = clamp(opts.x, 5, WORLD_SIZE - 6); z = clamp(opts.z, 5, WORLD_SIZE - 6);
+        top = this.surfaceSpawnPoint(x, z) ?? this.world.floorBelow(x, z, this.world.surfaceHeight(Math.floor(x), Math.floor(z)) + 2, 10);
+      } else {
+        const ang = Math.random() * Math.PI * 2, r = 15 + Math.random() * 20;
+        x = clamp(p.x + Math.cos(ang) * r, 5, WORLD_SIZE - 6); z = clamp(p.z + Math.sin(ang) * r, 5, WORLD_SIZE - 6);
+        top = this.surfaceSpawnPoint(x, z);
+      }
+      if (top === null) { if (opts.x !== undefined) return null; continue; }
       const bio = this.world.columnBiome(Math.floor(x), Math.floor(z));
-      if (bio.id === 0) continue;
-      const sp = pickWildSpecies(bio.key, this.isNight, Math.random);
-      if (!sp) continue;
+      if (bio.id === 0 && opts.x === undefined) continue;
+      const sp = opts.species || this.pickWildSpeciesAt(bio.key);
+      if (!sp) { if (opts.x !== undefined) return null; continue; }
       const distFromSpawn = Math.hypot(x - this.world.spawn.x, z - this.world.spawn.z);
-      let level = 2 + Math.floor(distFromSpawn / 38) + Math.floor(this.dayNumber * 0.65) + Math.floor(Math.random() * 3);
-      level = clamp(level, 2, 55);
-      const boss = (sp.rarity === 3 && Math.random() < 0.5) || (this.dayNumber >= 2 && Math.random() < 0.014);
-      if (boss) level = Math.min(60, level + 4);
+      let level = opts.level ?? (2 + Math.floor(distFromSpawn / 46) + Math.floor(this.dayNumber * 0.65) + Math.floor(Math.random() * 3));
+      level = clamp(level, 2, 60);
+      const boss = opts.boss ?? ((sp.rarity === 3 && Math.random() < 0.5) || (this.dayNumber >= 2 && Math.random() < 0.014));
+      if (boss && opts.level === undefined) level = Math.min(62, level + 4);
       const stats = palStats({ speciesId: sp.id, level, traits: [] });
-      const bosss = boss ? (sp.rarity === 3 ? 2.8 : 3.4) : 1;
+      const bosss = boss ? (sp.rarity === 3 ? 2.8 : 3.4) : opts.baby ? 0.55 : 1;
       const model = buildPalModel(sp);
-      const scale = boss ? 1.36 : 1.0;
+      const scale = boss ? 1.36 : opts.baby ? 0.68 : 1.0;
       model.root.scale.setScalar(scale);
       const yaw = Math.random() * Math.PI * 2;
       model.root.position.set(x, top + model.hover, z);
       model.root.rotation.y = yaw;
       this.scene.add(model.root);
+      const temper: Temperament = opts.temper ?? (boss ? 'aggressive' : opts.baby ? 'peaceful' : palTemperament(sp));
       const m: Mob = {
         uid: `w_${uid()}`, kind: 'wildpal', speciesId: sp.id, species: sp, name: boss ? `Alpha ${sp.name}` : sp.name,
         level, hp: Math.round(stats.hp * bosss), maxHp: Math.round(stats.hp * bosss), atk: stats.atk * (boss ? 1.5 : 1), def: stats.def, spd: stats.spd, workSpeed: stats.work,
         elements: [...sp.elements], traits: [], x, y: top, z, yaw, group: model.root, model, height: model.height * scale,
-        state: 'roam', stateTimer: 0, attackCd: 0, thinkTimer: Math.random() * 2, homeX: x, homeZ: z, targetX: x, targetZ: z, moveX: 0, moveZ: 0,
+        state: 'roam', stateTimer: 0, attackCd: 0, thinkTimer: Math.random() * 2, homeX: opts.homeX ?? x, homeZ: opts.homeZ ?? z, targetX: x, targetZ: z, moveX: 0, moveZ: 0,
         aggro: false, aggroUntil: 0, boss, rarity: sp.rarity, jobOverride: 'auto', workStuck: 0, combatUntil: 0, knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: false, idleTimer: 0, splash: 0,
+        temper, behavior: 'wander', behaviorT: 0, eventTag: opts.eventTag,
       };
       this.wildMobs.push(m);
       const cd = this.state.codex[sp.id];
       this.state.codex[sp.id] = { seen: true, caught: cd?.caught || 0 };
-      if (boss) { this.activeBoss = m; this.ui.toast(`A powerful ${m.name} Lv.${level} appeared! Weaken it and use a strong sphere, or defeat it for a Monster Core.`, 'info'); }
-      return;
+      if (boss && !opts.quiet && !opts.eventTag) { this.activeBoss = m; this.ui.toast(`A powerful ${m.name} Lv.${level} appeared! Weaken it and use a strong sphere, or defeat it for a Monster Core.`, 'info'); }
+      return m;
     }
+    return null;
+  }
+
+  private pickWildSpeciesAt(bioKey: string): PalSpecies | null {
+    let sp = pickWildSpecies(bioKey, this.isNight, Math.random);
+    // weather conditions attract matching elemental Pals
+    const weatherEl: Element | null = this.weatherKind === 'rain' ? 'electric' : this.weatherKind === 'snow' ? 'ice' : this.weatherKind === 'ash' ? 'fire' : null;
+    if (weatherEl && Math.random() < 0.4) {
+      const pool = PAL_SPECIES.filter(s => s.elements.includes(weatherEl) && s.habitat.includes(bioKey));
+      if (pool.length) sp = pool[Math.floor(Math.random() * pool.length)];
+    }
+    // night favours Dark Pals
+    if (this.isNight && Math.random() < 0.32) {
+      const pool = PAL_SPECIES.filter(s => s.elements.includes('dark') && s.habitat.includes(bioKey));
+      if (pool.length) sp = pool[Math.floor(Math.random() * pool.length)];
+    }
+    return sp;
+  }
+
+  private tryWildReproduce(): boolean {
+    const cap = QUALITY_SETTINGS[this.state.settings.quality].wildPals;
+    if (this.wildMobs.length >= cap) return false;
+    for (const a of this.wildMobs) {
+      if (a.boss || a.aggro || !a.species || (a.temper || 'peaceful') !== 'peaceful') continue;
+      const mate = this.wildMobs.find(b => b !== a && b.speciesId === a.speciesId && !b.boss && !b.aggro && Math.hypot(b.x - a.x, b.z - a.z) < 9);
+      if (!mate) continue;
+      const sx = a.x + (Math.random() - 0.5) * 3, sz = a.z + (Math.random() - 0.5) * 3;
+      if (this.surfaceSpawnPoint(sx, sz) === null) continue;
+      const baby = this.spawnWildPal({ species: a.species, x: clamp(sx, 5, WORLD_SIZE - 6), z: clamp(sz, 5, WORLD_SIZE - 6), level: 2 + Math.floor(Math.random() * 4), temper: 'peaceful', baby: true, homeX: a.homeX, homeZ: a.homeZ, quiet: true });
+      if (baby) { baby.homeX = a.homeX; baby.homeZ = a.homeZ; this.burst(baby.x, baby.y + 0.7, baby.z, '#ffd8f0', 6, 1.4, 0.5); return true; }
+    }
+    return false;
   }
 
   private updateWildPals(dt: number, now: number): void {
@@ -2079,15 +2179,52 @@ export class Game {
     for (let i = this.wildMobs.length - 1; i >= 0; i--) {
       const m = this.wildMobs[i];
       const d = Math.hypot(m.x - p.x, m.z - p.z);
-      if (d > 64 && m.state !== 'capturing') { this.removeMob(m); this.wildMobs.splice(i, 1); continue; }
+      if (d > 76 && m.state !== 'capturing') { this.removeMob(m); this.wildMobs.splice(i, 1); continue; }
       this.updateWildMob(m, dt, now);
     }
     this.wildSpawnT -= dt;
     if (this.wildSpawnT <= 0) {
-      this.wildSpawnT = 1.4 + Math.random() * 1.6;
+      this.wildSpawnT = 1.3 + Math.random() * 1.5;
       const cap = QUALITY_SETTINGS[this.state.settings.quality].wildPals;
-      if (this.wildMobs.length < cap) this.spawnWildPal();
+      if (this.wildMobs.length < cap) {
+        if (Math.random() < 0.2) this.tryWildReproduce();
+        else this.spawnWildPal();
+      }
     }
+  }
+
+  /** Chooses the next step of a wild Pal's daily routine: wander, forage, drink, group up or rest. */
+  private planWildRoutine(m: Mob): void {
+    m.thinkTimer = 3 + Math.random() * 4;
+    const night = this.isNight;
+    const rat = Math.random();
+    let behavior = 'wander';
+    if (night && rat < 0.6) behavior = 'rest';
+    else if (rat < (night ? 0.78 : 0.36)) behavior = 'forage';
+    else if (rat < (night ? 0.88 : 0.52)) behavior = 'drink';
+    else if (rat < 0.7 && this.wildMobs.length > 2) behavior = 'group';
+    m.behavior = behavior;
+    m.behaviorT = 5 + Math.random() * 6;
+    if (behavior === 'rest') { m.targetX = m.x; m.targetZ = m.z; m.behaviorT = 8 + Math.random() * 9; return; }
+    const homeX = m.temper === 'peaceful' ? m.homeX * 0.35 + m.x * 0.65 : m.homeX;
+    const homeZ = m.temper === 'peaceful' ? m.homeZ * 0.35 + m.z * 0.65 : m.homeZ;
+    if (behavior === 'drink') {
+      let bestX = homeX, bestZ = homeZ, bestH = this.world.surfaceHeight(Math.floor(m.x), Math.floor(m.z));
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 6;
+        const tx = clamp(m.x + Math.cos(a) * r, 4, WORLD_SIZE - 5), tz = clamp(m.z + Math.sin(a) * r, 4, WORLD_SIZE - 5);
+        const h = this.world.surfaceHeight(Math.floor(tx), Math.floor(tz));
+        if (h < bestH) { bestH = h; bestX = tx; bestZ = tz; }
+      }
+      m.targetX = bestX; m.targetZ = bestZ; return;
+    }
+    if (behavior === 'group') {
+      const mate = this.wildMobs.find(o => o !== m && o.speciesId === m.speciesId && Math.hypot(o.x - m.x, o.z - m.z) < 14 && Math.hypot(o.x - m.x, o.z - m.z) > 1.5);
+      if (mate) { m.targetX = mate.x + (Math.random() - 0.5) * 2.5; m.targetZ = mate.z + (Math.random() - 0.5) * 2.5; return; }
+    }
+    const a = Math.random() * Math.PI * 6.283, r = 2 + Math.random() * (m.temper === 'peaceful' ? 8 : 5);
+    m.targetX = clamp(homeX + Math.cos(a) * r, 3, WORLD_SIZE - 4);
+    m.targetZ = clamp(homeZ + Math.sin(a) * r, 3, WORLD_SIZE - 4);
   }
 
   private updateWildMob(m: Mob, dt: number, now: number): void {
@@ -2104,8 +2241,46 @@ export class Game {
     }
     const p = this.state.player;
     const dP = Math.hypot(p.x - m.x, p.z - m.z);
-    if (m.aggro && (now > m.aggroUntil || dP > 36)) m.aggro = false;
+    if (m.aggro && (now > m.aggroUntil || dP > 40)) m.aggro = false;
     if (m.stateTimer > 0) m.stateTimer -= dt;
+    if (m.attackCd > 0) m.attackCd -= dt;
+    const temper: Temperament = m.temper || 'peaceful';
+    const nightBoost = this.isNight && temper !== 'peaceful' ? 1.25 : 1;
+    // temperament: aggressive and territorial Pals guard their home; peaceful Pals flee from strangers
+    if (!m.aggro && Math.abs(m.y - p.y) < 5) {
+      const notice = temper === 'aggressive' ? (this.isNight ? 12 : 7) : temper === 'territorial' ? 5.5 : 3.0;
+      if (dP < notice) {
+        if (temper === 'peaceful') {
+          if (m.state !== 'flee') { m.state = 'flee'; m.stateTimer = 3.0; }
+        } else { m.aggro = true; m.aggroUntil = now + 16; }
+      }
+    }
+    // aggressive Pals fight bandits and hostile undead near their territory
+    if (temper !== 'peaceful' || m.aggro) {
+      let foe: Mob | null = null;
+      if (temper !== 'peaceful' && !(m.aggro && dP < 12)) {
+        let bd = 10;
+        for (const n of this.npcs) {
+          if (n.faction === 'bandit') { /* bandits are always fair game */ }
+          else if (!(m.eventTag === 'village_attack' && n.faction === 'village')) continue;
+          const d = Math.hypot(n.x - m.x, n.z - m.z);
+          if (d < bd) { bd = d; foe = n; }
+        }
+        if (!foe) for (const zm of this.zombies) { const d = Math.hypot(zm.x - m.x, zm.z - m.z); if (d < Math.min(bd, 8)) { bd = d; foe = zm; } }
+      }
+      if (foe) {
+        const dF = Math.hypot(foe.x - m.x, foe.z - m.z) || 1;
+        m.state = 'fight';
+        if (dF > 2.0) this.tryMobStep(m, foe.x, foe.z, m.spd * 1.05, dt);
+        else if (m.attackCd <= 0) {
+          m.attackCd = 1.4; m.stateTimer = 0.32;
+          this.damageMob(foe, Math.max(2, m.atk * 0.6 * nightBoost), 'pal');
+          this.audio.palCry(m.elements[0]);
+        }
+        this.placeMobModel(m, dt, m.stateTimer > 0 ? 'attack' : 'idle');
+        return;
+      }
+    }
     let mode = 'idle';
     if (m.aggro) {
       m.state = 'chase';
@@ -2113,27 +2288,32 @@ export class Game {
         m.state = 'flee';
         const ax = m.x + (m.x - p.x), az = m.z + (m.z - p.z);
         this.tryMobStep(m, clamp(ax, 4, WORLD_SIZE - 5), clamp(az, 4, WORLD_SIZE - 5), m.spd * 1.35, dt);
-        if (dP > 34) { m.aggro = false; }
+        if (dP > 34) m.aggro = false;
       } else if (dP > 2.15) {
         this.tryMobStep(m, p.x, p.z, m.spd * 1.15, dt);
       } else if (m.attackCd <= 0) {
         m.attackCd = 1.45; m.state = 'attack'; m.stateTimer = 0.32;
-        this.hurtPlayer(Math.max(2, m.atk * 0.62), 'pal');
+        this.hurtPlayer(Math.max(2, m.atk * 0.62 * nightBoost), 'pal');
         this.audio.palCry(m.elements[0]);
       }
-      if (m.attackCd > 0) m.attackCd -= dt;
       mode = m.stateTimer > 0 ? 'attack' : 'idle';
+    } else if (m.state === 'flee' && m.stateTimer > 0) {
+      const ax = m.x + (m.x - p.x), az = m.z + (m.z - p.z);
+      this.tryMobStep(m, clamp(ax, 4, WORLD_SIZE - 5), clamp(az, 4, WORLD_SIZE - 5), m.spd * 1.4, dt);
     } else {
-      m.state = 'roam';
-      m.thinkTimer -= dt;
+      m.thinkTimer -= dt; m.behaviorT = (m.behaviorT || 0) - dt;
       const dT = Math.hypot(m.targetX - m.x, m.targetZ - m.z);
-      if (m.thinkTimer <= 0 || dT < 0.6) {
-        m.thinkTimer = 2.5 + Math.random() * 4;
-        const a = Math.random() * Math.PI * 2, r = Math.random() * 5;
-        m.targetX = clamp(m.homeX + Math.cos(a) * r, 3, WORLD_SIZE - 4);
-        m.targetZ = clamp(m.homeZ + Math.sin(a) * r, 3, WORLD_SIZE - 4);
-      }
-      if (dT > 0.8) this.tryMobStep(m, m.targetX, m.targetZ, m.spd * 0.42, dt);
+      if (m.thinkTimer <= 0 || (m.behaviorT || 0) <= 0 || (dT < 0.7 && m.behavior !== 'rest')) this.planWildRoutine(m);
+      if (m.behavior === 'rest') {
+        m.state = 'rest'; mode = 'idle';
+      } else if (dT > 0.7) {
+        const sp = m.behavior === 'flee' ? m.spd * 1.3 : m.behavior === 'wander' ? m.spd * 0.45 : m.spd * 0.38;
+        this.tryMobStep(m, m.targetX, m.targetZ, sp, dt);
+        m.state = m.behavior || 'roam';
+      } else if (m.behavior === 'forage') {
+        m.state = 'forage'; mode = 'work';
+        if (Math.random() < dt * 1.4) this.burst(m.x, m.y + 0.5, m.z, '#9fe37a', 1, 0.9, 0.3);
+      } else m.state = 'roam';
     }
     this.placeMobModel(m, dt, mode);
   }
@@ -2148,6 +2328,7 @@ export class Game {
     else for (const s of order) if ((inv[s] || 0) > 0) { sphereId = s; break; }
     if (!sphereId) { this.throttledToast('No Pal Spheres. Craft Basic Spheres from stone and fiber in your pack.', 'nosphere'); this.audio.error(); return; }
     if (this.placing) this.cancelPlacing();
+    // (bandits are never capturable; spheres only target wild Pals)
     // pick a wild Pal near the reticle, or the nearest wild Pal in front
     let target: Mob | null = null; let bestDot = 0;
     const camDir = this.camera.getWorldDirection(_vDir);
@@ -2261,6 +2442,24 @@ export class Game {
       const d = Math.hypot(z0.x - x, z0.z - z);
       if (d < bd) { bd = d; best = z0; }
     }
+    // bandits are hostile too: Pals, companions, guards and turrets defend against them
+    for (const n of this.npcs) {
+      if (n.faction !== 'bandit') continue;
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  private nearestStructForRaid(x: number, z: number, maxD: number): StructInst | null {
+    let best: StructInst | null = null; let bd = maxD; let bestScore = Infinity;
+    for (const s of this.structs.values()) {
+      if (s.data.type === 'loot_cache' || s.data.type === 'torch' || s.data.type === 'campfire') continue;
+      if (!s.data.baseId) continue;
+      const d = Math.hypot(s.data.x - x, s.data.z - z);
+      const score = d - (isMineType(s.data.type) ? 6 : 0);
+      if (d < bd && score < bestScore) { bd = d; bestScore = score; best = s; }
+    }
     return best;
   }
 
@@ -2310,9 +2509,10 @@ export class Game {
       if (!def.work.some(j => can.includes(j))) continue;
       if (s.data.type === 'farm_plot' && !can.some(j => ['planting', 'farming', 'watering'].includes(j))) continue;
       const workers = this.countWorkersAt(s.data.id);
-      const maxW = s.data.type === 'farm_plot' ? 3 : 2;
+      const maxW = isMineType(s.data.type) ? mineWorkerCap(this.mineLevel(s.data)) : s.data.type === 'farm_plot' ? 3 : 2;
       if (workers >= maxW) continue;
-      if (s.data.type !== 'generator' && s.data.type !== 'warehouse' && s.data.type !== 'farm_plot' && s.data.type !== 'cooler' && !this.stationJobOutput(s.data.type, base)) continue;
+      if (isMineType(s.data.type)) { if ((s.data.remaining ?? 1) <= 0) continue; }
+      else if (s.data.type !== 'generator' && s.data.type !== 'warehouse' && s.data.type !== 'farm_plot' && s.data.type !== 'cooler' && !this.stationJobOutput(s.data.type, base)) continue;
       const d = Math.hypot(s.data.x - m.x, s.data.z - m.z);
       const score = d * 0.09 + workers * 3.5 + Math.random() * 0.5;
       if (score < bestScore) { bestScore = score; best = s; }
@@ -2490,6 +2690,7 @@ export class Game {
       for (const s of structs) {
         const type = s.data.type, def = STRUCTURE_DEFS[type];
         if (!def?.work) continue;
+        if (isMineType(type)) { this.tickMine(s, base, workers, dtB, hasPower, structs); continue; }
         const ws = workers.filter(w => w.mob.stationId === s.data.id && w.mob.state === 'work').slice(0, type === 'farm_plot' ? 3 : 2);
         if (!ws.length) { if (s.data.status !== 'Waiting for a worker') s.data.status = 'Waiting for a worker'; continue; }
         let rate = 0;
@@ -2587,6 +2788,7 @@ export class Game {
     if (m.hp <= 0) return false;
     if (m.kind === 'wildpal') return this.wildMobs.includes(m);
     if (m.kind === 'zombie') return this.zombies.includes(m);
+    if (m.kind === 'npc') return this.npcs.includes(m);
     return this.palMobs.get(m.palUid || '') === m;
   }
 
@@ -2595,11 +2797,12 @@ export class Game {
     const real = Math.max(1, Math.round(dmg - m.def * 0.3));
     m.hp -= real;
     const now = performance.now() / 1000;
-    const col = m.kind === 'wildpal' ? '#ffd86a' : m.kind === 'zombie' ? '#c5e37a' : '#9fe8ff';
+    const col = m.kind === 'wildpal' ? '#ffd86a' : m.kind === 'zombie' ? '#c5e37a' : m.kind === 'npc' ? (m.faction === 'bandit' ? '#ff8a6a' : '#ffe6a8') : '#9fe8ff';
     this.burst(m.x, m.y + m.height * 0.6, m.z, col, 5, 2.2, 0.4);
     this.audio.hit();
     if (m.hp <= 0) { m.hp = 0; this.killMob(m, source); return; }
     if (m.kind === 'wildpal' && source === 'player') { m.aggro = true; m.aggroUntil = now + 20; }
+    if (m.kind === 'npc' && m.faction === 'bandit') { m.aggro = true; m.aggroUntil = now + 26; }
     if (m.kind === 'zombie') {
       m.aggro = true; m.aggroUntil = now + 22;
       if (source === 'player') this.emitNoise(m.x, m.z, 6);
@@ -2649,6 +2852,41 @@ export class Game {
       if (this.activeBoss === m) { this.activeBoss = null; this.ui.setBoss(null); }
       return;
     }
+    if (m.kind === 'npc') {
+      const idx = this.npcs.indexOf(m);
+      if (idx < 0) return;
+      this.removeMob(m); this.npcs.splice(idx, 1);
+      this.deadNpcs.add(m.uid.replace(/^n_/, ''));
+      if (m.eventTag) this.eventT = 0;
+      if (m.faction !== 'bandit') return;
+      const btype = (m.npcType || 'bandit_scavenger').replace('bandit_', '') as BanditType;
+      const def = BANDIT_DEFS[btype];
+      const gold = def ? def.gold[0] + Math.floor(Math.random() * (def.gold[1] - def.gold[0] + 1)) : 5;
+      const got: string[] = [`${gold} gold`];
+      this.addGold(gold, false);
+      if (def) for (const [item, a, b, chance] of def.drops) {
+        if (Math.random() > chance) continue;
+        const n = a + Math.floor(Math.random() * (b - a + 1));
+        const g = this.addItem(item, n, false);
+        if (g > 0) got.push(`${g} ${itemName(item)}`);
+      }
+      this.state.stats.banditsKilled++;
+      this.addXp(m.level * 4 + (m.boss ? 80 : 8));
+      this.burst(m.x, m.y + m.height * 0.5, m.z, '#ffb36b', m.boss ? 24 : 10, 3.0, 0.65);
+      this.unlock('bandit_killed');
+      this.ui.pickup(got.join(' · '));
+      if (m.npcRole === 'leader' && m.npcHome && !this.state.clearedCamps.includes(m.npcHome)) {
+        this.state.clearedCamps.push(m.npcHome);
+        const reward = m.npcType === 'bandit_boss' ? 120 : 60;
+        this.addGold(reward, true);
+        this.ui.toast(`Bandit camp cleared! Reward: ${reward} gold.`, 'good');
+        this.addXp(90);
+        this.audio.levelUp();
+      }
+      if (m.boss && this.activeBoss === m) { this.activeBoss = null; this.ui.setBoss(null); }
+      this.saveGame(false);
+      return;
+    }
     // zombie
     const idx = this.zombies.indexOf(m);
     if (idx < 0) return;
@@ -2696,8 +2934,9 @@ export class Game {
       this.removeItem('arrows', 1); this.syncHotbarEmpty();
       const camDir = this.camera.getWorldDirection(_vDir);
       let target: Mob | null = null; let best = 0;
-      for (const m of [...this.zombies, ...this.wildMobs]) {
+      for (const m of [...this.zombies, ...this.wildMobs, ...this.npcs]) {
         if (m.state === 'capturing') continue;
+        if (m.kind === 'npc' && m.faction !== 'bandit') continue;
         const vx = m.x - this.camera.position.x, vy = m.y + m.height * 0.55 - this.camera.position.y, vz = m.z - this.camera.position.z;
         const d = Math.hypot(vx, vy, vz);
         if (d > (tool.range || 26) + 1.5 || d < 0.6) continue;
@@ -2771,6 +3010,19 @@ export class Game {
       if (!pr.alive) { pr.group.removeFromParent(); this.projectiles.splice(i, 1); continue; }
       pr.life -= dt; pr.age += dt;
       if (pr.life <= 0) { pr.group.removeFromParent(); this.projectiles.splice(i, 1); continue; }
+      if (pr.forPlayer) {
+        const pl = this.state.player;
+        const pdx = pl.x - pr.x, pdy = (pl.y + 1.05) - pr.y, pdz = pl.z - pr.z;
+        const pd = Math.hypot(pdx, pdy, pdz) || 1;
+        if (pd < 1.25) { pr.alive = false; this.hurtPlayer(pr.dmg, 'bandit'); this.burst(pr.x, pr.y, pr.z, '#ffb36b', 4, 1.6, 0.3); continue; }
+        const turn = Math.min(1, dt * 2.2);
+        pr.vx += ((pdx / pd) * pr.speed - pr.vx) * turn; pr.vy += ((pdy / pd) * pr.speed - pr.vy) * turn; pr.vz += ((pdz / pd) * pr.speed - pr.vz) * turn;
+        const nx0 = pr.x + pr.vx * dt, ny0 = pr.y + pr.vy * dt, nz0 = pr.z + pr.vz * dt;
+        const cell0 = this.world.getBlock(Math.floor(nx0), Math.floor(ny0), Math.floor(nz0));
+        if (cell0 !== B.AIR && cell0 !== B.WATER && cell0 !== B.LAVA) { this.burst(nx0, ny0, nz0, '#ffd9a0', 3, 1.4, 0.25); pr.group.removeFromParent(); this.projectiles.splice(i, 1); continue; }
+        pr.x = nx0; pr.y = ny0; pr.z = nz0; pr.group.position.set(nx0, ny0, nz0); pr.group.lookAt(nx0 + pr.vx, ny0 + pr.vy, nz0 + pr.vz);
+        continue;
+      }
       const t = pr.target;
       let tx = pr.x + pr.vx, ty = pr.y + pr.vy, tz = pr.z + pr.vz; let hasTarget = false;
       if (t) {
@@ -2834,8 +3086,9 @@ export class Game {
       // untargeted arrows can still strike creatures they fly through
       if (pr.kind === 'arrow' && !hasTarget) {
         let struck: Mob | null = null;
-        for (const m of [...this.zombies, ...this.wildMobs]) {
+        for (const m of [...this.zombies, ...this.wildMobs, ...this.npcs]) {
           if (m.state === 'capturing') continue;
+          if (m.kind === 'npc' && m.faction !== 'bandit') continue;
           if (Math.hypot(m.x - nx, m.z - nz) < 0.85 && Math.abs(m.y + m.height * 0.5 - ny) < 1.2) { struck = m; break; }
         }
         if (struck) {
@@ -2920,7 +3173,7 @@ export class Game {
     if (r < 0.78) return 'standard'; return 'poison';
   }
 
-  private spawnZombieAt(type: ZombieType, x: number, z: number, y: number, opts: { raid?: boolean; baseId?: string; bonusLevel?: number } = {}): Mob {
+  private spawnZombieAt(type: ZombieType, x: number, z: number, y: number, opts: { raid?: boolean; baseId?: string; bonusLevel?: number; eventTag?: string; aggro?: boolean } = {}): Mob {
     const table: Record<ZombieType, { hp: number; atk: number; spd: number; def: number }> = {
       standard: { hp: 34, atk: 6, spd: 2.7, def: 1 }, fast: { hp: 24, atk: 5, spd: 4.2, def: 0 },
       armored: { hp: 62, atk: 8, spd: 2.15, def: 6 }, poison: { hp: 32, atk: 7, spd: 2.6, def: 1 },
@@ -2945,8 +3198,8 @@ export class Game {
       hp: hpMax, maxHp: hpMax, atk, def: tb.def, spd: tb.spd, workSpeed: 1, elements: ['dark'], traits: [],
       x, y, z, yaw, group: model.root, model, height: model.height, state: 'idle', stateTimer: 0, attackCd: 0.4 + Math.random() * 0.6,
       thinkTimer: Math.random() * 3, homeX: x, homeZ: z, targetX: x, targetZ: z, moveX: 0, moveZ: 0,
-      aggro: !!opts.raid, aggroUntil: 0, boss, rarity: 0, baseId: opts.baseId, jobOverride: 'auto', workStuck: 0, combatUntil: 0,
-      knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: !!opts.raid, idleTimer: 0, splash: 0,
+      aggro: !!opts.raid || !!opts.aggro, aggroUntil: 0, boss, rarity: 0, baseId: opts.baseId, jobOverride: 'auto', workStuck: 0, combatUntil: 0,
+      knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: !!opts.raid, idleTimer: 0, splash: 0, eventTag: opts.eventTag,
     };
     this.zombies.push(m);
     return m;
@@ -3308,6 +3561,753 @@ export class Game {
   }
 
   // -------------------------------------------------------------------------
+  // Living-world expansion: gold, traders, NPCs, resource mines and events
+  // -------------------------------------------------------------------------
+  addGold(amount: number, show = true): void {
+    if (!this.state) return;
+    const n = Math.max(0, Math.round(amount));
+    if (n <= 0) return;
+    this.state.gold += n;
+    this.state.stats.goldEarned += n;
+    if (show) this.ui.pickup(`+${n} gold`);
+    this.ui.refreshIfOpen();
+  }
+
+  spendGold(amount: number): boolean {
+    if (this.state.gold < amount) return false;
+    this.state.gold -= amount;
+    return true;
+  }
+
+  // ---- Traders --------------------------------------------------------------
+  private ensureTrader(traderId: string, kind: TraderKind): TraderState {
+    let t = this.state.traders[traderId];
+    if (!t) {
+      const def = TRADER_DEFS[kind];
+      const stock: Record<string, number> = {};
+      for (const [item, qty] of def.stock) stock[item] = qty;
+      t = { kind, gold: def.gold, stock, refreshAt: this.state.worldTime + def.refresh };
+      this.state.traders[traderId] = t;
+    }
+    return t;
+  }
+  private refreshTrader(_traderId: string, t: TraderState): void {
+    const def = TRADER_DEFS[(t.kind as TraderKind)] || TRADER_DEFS.general;
+    if (this.state.worldTime < t.refreshAt) return;
+    t.refreshAt = this.state.worldTime + def.refresh;
+    const stock: Record<string, number> = {};
+    for (const [item, qty] of def.stock) stock[item] = qty;
+    t.stock = stock;
+    t.gold = def.gold + Math.min(600, Math.floor(this.dayNumber * 12));
+  }
+  tradePriceBuy(kind: TraderKind, item: string): number { return Math.max(1, Math.ceil(itemValue(item) * TRADER_DEFS[kind].sellRate)); }
+  tradePriceSell(kind: TraderKind, item: string): number { return Math.max(1, Math.floor(itemValue(item) * TRADER_DEFS[kind].buyRate)); }
+
+  interactNpc(npc: Mob): void {
+    if (npc.npcType?.startsWith('trader_') && npc.traderId) {
+      this.ensureTrader(npc.traderId, npc.npcType.slice(7) as TraderKind);
+      this.audio.door();
+      this.ui.openPanel('trade', { traderId: npc.traderId });
+      return;
+    }
+    if (npc.npcRole === 'guard') { this.ui.toast(`${npc.name}: "Stay alert, traveler. Bandits and aggressive Pals prowl outside the village."`, 'info'); return; }
+    const lines = [
+      '"Welcome to our village! The traders have fresh stock."',
+      '"Ore boulders on the surface mark rich deposits. Build a mine near one."',
+      '"Bandits have been raiding the roads. Keep your gold close."',
+      '"Earth Pals work fastest in mines. Fire Pals smelt ore while they dig."',
+      '"Build a Quarry or Logging Camp inside your Palbox territory and the Pals do the work."',
+      '"A traveling merchant may pass by with rare goods. Check the event banner."',
+    ];
+    this.audio.click();
+    this.ui.toast(`${npc.name}: ${lines[Math.floor(hashString(npc.uid, 5) * lines.length) % lines.length]}`, 'info');
+  }
+
+  tradeBuy(traderId: string, item: string): void {
+    const t = this.state.traders[traderId];
+    if (!t) return;
+    this.refreshTrader(traderId, t);
+    const kind = t.kind as TraderKind;
+    const def = TRADER_DEFS[kind] || TRADER_DEFS.general;
+    if (!def.stock.some(([id]) => id === item)) return;
+    const price = this.tradePriceBuy(kind, item);
+    if ((t.stock[item] || 0) <= 0) { this.ui.toast('That item is out of stock. Trader stock refreshes over time.', 'info'); return; }
+    if (this.state.gold < price) { this.throttledToast(`Not enough gold. You need ${price} gold.`, 'nogold'); this.audio.error(); return; }
+    const got = this.addItem(item, 1, false);
+    if (got <= 0) { this.throttledToast('Your pack is full for that item.', 'packfull'); return; }
+    this.spendGold(price); t.stock[item]--; t.gold += price;
+    this.state.stats.trades++; this.unlock('traded'); this.audio.pickup();
+    this.ui.pickup(`Bought ${itemName(item)} for ${price} gold`);
+    this.ui.refreshIfOpen();
+  }
+
+  tradeSell(traderId: string, item: string, amountArg: string): void {
+    const t = this.state.traders[traderId];
+    if (!t) return;
+    this.refreshTrader(traderId, t);
+    const kind = t.kind as TraderKind;
+    if (!traderAccepts(kind, item)) return;
+    const have = this.state.inv[item] || 0;
+    if (have <= 0) return;
+    const price = this.tradePriceSell(kind, item);
+    const want = amountArg === 'all' ? have : Math.max(1, Math.min(have, parseInt(amountArg, 10) || 1));
+    const qty = Math.min(want, Math.floor(t.gold / price));
+    if (qty <= 0) { this.throttledToast('This trader is out of gold. Come back after their stock refreshes.', 'tradernogold'); this.audio.error(); return; }
+    this.removeItem(item, qty);
+    this.syncHotbarEmpty();
+    t.gold -= price * qty;
+    this.addGold(price * qty, false);
+    this.state.stats.trades++; this.unlock('traded'); this.audio.pickup();
+    this.ui.pickup(`Sold ${qty} ${itemName(item)} for ${price * qty} gold`);
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+
+  // ---- Resource mines --------------------------------------------------------
+  mineLevel(s: StructureData): number { return clamp(Math.floor(s.tier || 1), 1, MINE_MAX_LEVEL); }
+  private mineWorkersAt(s: StructureData): { mob: Mob; pal: PalInstance }[] {
+    const out: { mob: Mob; pal: PalInstance }[] = [];
+    for (const m of this.palMobs.values()) {
+      if (m.stationId !== s.id) continue;
+      const pal = this.state.pals.find(p => p.uid === m.palUid);
+      if (pal) out.push({ mob: m, pal });
+    }
+    return out;
+  }
+  private mineWorkerMult(w: { mob: Mob; pal: PalInstance }): { mult: number; smelt: boolean; bonus: number } {
+    let mult = 1, smelt = false, bonus = 0;
+    const el = w.mob.elements;
+    if (el.includes('earth')) mult *= 1.5;
+    if (el.includes('electric')) mult *= 1.25;
+    if (el.includes('fire')) smelt = true;
+    if (el.includes('dark')) bonus += 0.12;
+    if (el.includes('water')) mult *= 1.05;
+    const works = w.mob.species?.works || [];
+    if (works.includes('handiwork')) mult *= 1.15;
+    if (works.includes('transporting')) mult *= 1.15;
+    if (works.includes('mining') && el.includes('earth')) bonus += 0.08;
+    return { mult, smelt, bonus };
+  }
+  private mineStored(base: BaseData, item: string): number { return base.stock[item] || 0; }
+  private minePerMin(s: StructureData, base: BaseData | undefined, hasPower: boolean): number {
+    const info = MINE_INFO[s.type]; if (!info) return 0;
+    const level = this.mineLevel(s);
+    const ws = this.mineWorkersAt(s).filter(w => w.mob.state === 'work').slice(0, mineWorkerCap(level));
+    let total = 0;
+    for (const w of ws) {
+      const m = this.mineWorkerMult(w);
+      total += w.mob.workSpeed * clamp(w.pal.morale / 100, 0.45, 1.15) * (0.82 + w.pal.level * 0.012) * m.mult;
+    }
+    total = Math.max(0, total) * (hasPower ? 1.2 : 1);
+    if ((s.remaining ?? 1) <= 0) return 0;
+    if (base) {
+      const warehouses = [...this.structs.values()].filter(x => x.data.baseId === base.id && x.data.type === 'warehouse').length;
+      if (this.mineStored(base, info.output) >= mineStorageCap(level, warehouses)) return 0;
+    }
+    return total * (s.richness || 1) * mineSpeedMult(level) / info.cycle * 60;
+  }
+
+  private tickMine(s: StructInst, base: BaseData, workers: { mob: Mob; pal: PalInstance }[], dtB: number, hasPower: boolean, structs: StructInst[]): void {
+    const d = s.data, info = MINE_INFO[d.type];
+    if (!info) return;
+    const level = this.mineLevel(d);
+    const cap = mineWorkerCap(level);
+    const assigned = this.mineWorkersAt(d);
+    const ws = workers.filter(w => w.mob.stationId === d.id && w.mob.state === 'work').slice(0, cap);
+    if ((d.remaining ?? 0) <= 0) { d.status = 'Deposit exhausted'; return; }
+    if (!ws.length) { d.status = assigned.length ? 'Waiting for workers to arrive' : 'Waiting for a worker'; return; }
+    const warehouses = structs.filter(x => x.data.type === 'warehouse').length;
+    const storeCap = mineStorageCap(level, warehouses);
+    if (this.mineStored(base, info.output) >= storeCap) { d.status = 'Storage full — withdraw or upgrade'; return; }
+    let total = 0; let smelt = false; let bonusChance = 0;
+    for (const w of ws) {
+      const m = this.mineWorkerMult(w);
+      total += w.mob.workSpeed * clamp(w.pal.morale / 100, 0.45, 1.15) * (0.82 + w.pal.level * 0.012) * m.mult;
+      if (m.smelt) smelt = true;
+      bonusChance += m.bonus;
+    }
+    total = Math.max(0.3, total) * (hasPower ? 1.2 : 1);
+    const richness = d.richness || 1;
+    const speed = total * richness * mineSpeedMult(level);
+    d.progress = clamp((d.progress || 0) + dtB * speed / info.cycle, 0, 1.5);
+    d.status = `Extracting ${info.label}`;
+    let guard = 0;
+    while ((d.progress || 0) >= 1 && guard++ < 4) {
+      d.progress = (d.progress || 0) - 1;
+      if (this.mineStored(base, info.output) >= storeCap) { d.progress = 1; d.status = 'Storage full — withdraw or upgrade'; break; }
+      if ((d.remaining ?? 0) <= 0) { d.remaining = 0; d.progress = 0; d.status = 'Deposit exhausted'; break; }
+      let item = info.output;
+      if (smelt && item.endsWith('_ore') && Math.random() < 0.25) { item = item.replace('_ore', '_ingot'); this.unlock('smelted_ingot'); }
+      this.addStock(base, item, 1);
+      d.remaining = Math.max(0, (d.remaining ?? 0) - 1);
+      if (info.secondary && Math.random() < 0.22 + bonusChance) this.addStock(base, info.secondary[Math.floor(Math.random() * info.secondary.length)], 1);
+      if (info.deposit === 'timber' && Math.random() < 0.2) this.addStock(base, Math.random() < 0.5 ? 'oak_log' : 'pine_log', 1);
+      this.unlock('pal_worked'); this.unlock('auto_production'); this.unlock('mine_worked');
+      d.status = `Produced 1 ${itemName(item)} → ${base.name} storage`;
+      this.addXp(2);
+    }
+  }
+
+  mineReport(id: string): {
+    name: string; outputName: string; deposit: string; richness: number; remaining: number; stored: number; storageCap: number;
+    level: number; maxLevel: number; speed: number; workerCap: number; assigned: number; perMin: number; delivery: string;
+    workers: { uid: string; name: string; element: string; state: string }[]; idlePals: { uid: string; name: string; level: number }[];
+    upgradeCost: Cost[]; canUpgrade: boolean; exhausted: boolean; baseName: string;
+  } | null {
+    const s = this.structs.get(id);
+    if (!s || !isMineType(s.data.type)) return null;
+    const d = s.data, info = MINE_INFO[d.type];
+    const base = this.state.bases.find(b => b.id === d.baseId);
+    const level = this.mineLevel(d);
+    const assigned = this.mineWorkersAt(d);
+    const structs = [...this.structs.values()];
+    const warehouses = structs.filter(x => x.data.type === 'warehouse' && x.data.baseId === d.baseId).length;
+    const storageCap = mineStorageCap(level, warehouses);
+    let hasPower = false;
+    for (const g of structs) if (g.data.type === 'generator' && g.data.baseId === d.baseId && this.palMobs.values().next()) {
+      for (const m of this.palMobs.values()) if (m.stationId === g.data.id && m.state === 'work') { hasPower = true; break; }
+    }
+    const perMin = this.minePerMin(d, base, hasPower);
+    const workerCap = mineWorkerCap(level);
+    const stored = base ? this.mineStored(base, info.output) : 0;
+    const exhausted = (d.remaining ?? 1) <= 0;
+    const workers = assigned.map(w => ({ uid: w.pal.uid, name: this.palDisplayName(w.pal), element: w.mob.elements[0] || 'neutral', state: w.mob.stationId === d.id && w.mob.state === 'work' ? 'Working' : 'Walking to mine' }));
+    const idlePals = base ? this.state.pals.filter(p => p.location === 'base' && p.baseId === base.id && !assigned.some(w => w.pal.uid === p.uid)).map(p => ({ uid: p.uid, name: this.palDisplayName(p), level: p.level })) : [];
+    const cap = mineUpgradeCost(level);
+    const canUpgrade = level < MINE_MAX_LEVEL && parseCost(cap, this.state.inv).ok;
+    const delivery = !base ? 'No base storage linked' : exhausted ? 'Deposit exhausted' : stored >= storageCap ? `Storage full (${stored}/${storageCap}) — withdraw or upgrade` : `Delivering to ${base.name} storage (${stored}/${storageCap})`;
+    return {
+      name: STRUCTURE_DEFS[d.type]?.name || d.type, outputName: itemName(info.output), deposit: info.deposit, richness: d.richness || 1,
+      remaining: Math.max(0, Math.round(d.remaining ?? 0)), stored, storageCap, level, maxLevel: MINE_MAX_LEVEL, speed: perMin > 0 ? 1 : 0,
+      workerCap, assigned: assigned.length, perMin: Math.round(perMin * 10) / 10, delivery, workers, idlePals, upgradeCost: cap, canUpgrade, exhausted, baseName: base?.name || '',
+    };
+  }
+
+  upgradeMine(structId: string): void {
+    const s = this.structs.get(structId);
+    if (!s || !isMineType(s.data.type)) return;
+    const level = this.mineLevel(s.data);
+    if (level >= MINE_MAX_LEVEL) { this.ui.toast('This mine is already at maximum level.', 'info'); return; }
+    const cost = mineUpgradeCost(level);
+    if (!parseCost(cost, this.state.inv).ok) { this.throttledToast('Missing materials for the mine upgrade.', 'mineupfail'); this.audio.error(); return; }
+    payFromMap(cost, this.state.inv); this.syncHotbarEmpty();
+    s.data.tier = level + 1;
+    this.audio.levelUp();
+    this.burst(s.data.x, s.data.y + 1.5, s.data.z, '#ffd36a', 12, 2.6, 0.6);
+    this.ui.toast(`${STRUCTURE_DEFS[s.data.type]?.name} upgraded to level ${level + 1}: +35% speed, worker cap ${mineWorkerCap(level + 1)}, more storage.`, 'good');
+    this.addXp(20 * (level + 1));
+    this.unlock('mine_upgraded');
+    this.saveGame(false);
+    this.ui.refreshIfOpen();
+  }
+
+  assignPalToMine(palUid: string, mineId: string): void {
+    const pal = this.state.pals.find(p => p.uid === palUid);
+    const s = this.structs.get(mineId);
+    if (!pal || !s || !isMineType(s.data.type) || pal.location !== 'base' || pal.baseId !== s.data.baseId) { this.throttledToast('That Pal must be working in the same base as the mine.', 'mineassign'); return; }
+    const mob = this.palMobs.get(pal.uid);
+    const info = MINE_INFO[s.data.type];
+    const sp = PAL_BY_ID[pal.speciesId];
+    const can = sp?.works.some(j => info.jobs.includes(j as 'mining' | 'lumbering' | 'handiwork')) || ['earth', 'fire', 'electric', 'dark', 'water'].some(e => sp?.elements.includes(e as Element));
+    if (!can) { this.throttledToast(`${this.palDisplayName(pal)} has no Mining, Lumbering, Handiwork or suitable element for this mine.`, 'mineassign'); this.audio.error(); return; }
+    const cap = mineWorkerCap(this.mineLevel(s.data));
+    const cur = this.mineWorkersAt(s.data).filter(w => w.mob.uid !== pal.uid).length;
+    if (cur >= cap) { this.throttledToast(`This mine is full (${cap} Pals). Upgrade the mine for more worker slots.`, 'mineassign'); return; }
+    if (!mob) return;
+    mob.jobOverride = info.jobs[0];
+    mob.stationId = mineId; mob.state = 'walk'; mob.thinkTimer = 8; mob.workStuck = 0;
+    if (pal.job === 'auto') pal.job = info.jobs[0];
+    this.audio.click();
+    this.ui.toast(`${this.palDisplayName(pal)} assigned to ${STRUCTURE_DEFS[s.data.type]?.name}.`, 'good');
+    this.ui.refreshIfOpen();
+  }
+
+  // ---- Villagers, traders, guards and bandits --------------------------------
+  private spawnNpc(opts: {
+    type: string; x: number; z: number; y?: number; uid?: string; faction?: 'village' | 'bandit'; home?: string; role?: string;
+    name?: string; traderId?: string; villagePoiId?: string; level?: number; eventTag?: string; ranged?: boolean; spot?: number;
+  }): Mob | null {
+    const y = opts.y ?? this.surfaceSpawnPoint(opts.x, opts.z) ?? this.world.floorBelow(opts.x, opts.z, this.world.surfaceHeight(Math.floor(opts.x), Math.floor(opts.z)) + 4, 10);
+    if (y === null) return null;
+    let name = 'Villager'; let hp = 40, atk = 3, def = 1, spd = 2.3, level = opts.level || 3; let boss = false; let ranged = !!opts.ranged;
+    const model = buildHumanModel(opts.type);
+    if (opts.type.startsWith('bandit_')) {
+      const bd = BANDIT_DEFS[opts.type.slice(7) as BanditType] || BANDIT_DEFS.scavenger;
+      name = bd.name; level = opts.level ?? bd.level;
+      const dayMult = 1 + Math.max(0, this.dayNumber - 1) * 0.045;
+      hp = Math.round(bd.hp * dayMult); atk = bd.atk * (1 + Math.max(0, this.dayNumber - 1) * 0.03); def = bd.def; spd = bd.spd; ranged = !!bd.archer; boss = bd.type === 'boss';
+    } else if (opts.type === 'guard') {
+      const gd = villageGuardDef(); name = opts.name || gd.name; hp = gd.hp; atk = gd.atk; def = gd.def; spd = gd.spd; level = 6;
+    } else if (opts.type === 'villager') {
+      const vd = villagerDef(); name = opts.name || vd.name; hp = vd.hp; atk = vd.atk; def = vd.def; spd = vd.spd; level = 2;
+    } else if (opts.type.startsWith('trader_')) {
+      const kind = opts.type.slice(7) as TraderKind;
+      const td = TRADER_DEFS[kind] || TRADER_DEFS.general;
+      name = opts.name || td.names[Math.floor(hashString(opts.traderId || `${opts.x}|${opts.z}|${opts.type}`, 5) * td.names.length) % td.names.length];
+      hp = 55; atk = 4; def = 1; spd = 1.8; level = 5;
+    }
+    const yaw = Math.random() * Math.PI * 2;
+    model.root.position.set(opts.x, y + model.hover, opts.z);
+    model.root.rotation.y = yaw;
+    this.scene.add(model.root);
+    const faction = opts.faction || (opts.type.startsWith('bandit_') ? 'bandit' : 'village');
+    const m: Mob = {
+      uid: opts.uid ? `n_${opts.uid}` : `n_${uid()}`, kind: 'npc', npcType: opts.type, name, level, hp, maxHp: hp, atk, def, spd, workSpeed: 1, elements: ['neutral'], traits: [],
+      x: opts.x, y, z: opts.z, yaw, group: model.root, model, height: model.height, state: 'roam', stateTimer: 0, attackCd: Math.random() * 0.6, thinkTimer: Math.random() * 2,
+      homeX: opts.x, homeZ: opts.z, targetX: opts.x, targetZ: opts.z, moveX: 0, moveZ: 0, aggro: false, aggroUntil: 0, boss, rarity: boss ? 3 : 0,
+      jobOverride: 'auto', workStuck: 0, combatUntil: 0, knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: false, idleTimer: 0, splash: 0,
+      faction, npcHome: opts.home, npcRole: opts.role || (ranged ? 'archer' : 'melee'), traderId: opts.traderId, villagePoiId: opts.villagePoiId, ranged, eventTag: opts.eventTag, scheduleSpot: opts.spot,
+    };
+    this.npcs.push(m);
+    if (opts.type.startsWith('trader_') && opts.traderId) this.ensureTrader(opts.traderId, opts.type.slice(7) as TraderKind);
+    return m;
+  }
+
+  private populateVillage(poi: POI): void {
+    const st = villageStyle(poi.style);
+    const px = Math.floor(poi.x), pz = Math.floor(poi.z), by = Math.floor(poi.y);
+    const top = (dx: number, dz: number): number => this.world.floorBelow(px + dx + 0.5, pz + dz + 0.5, by + 2, 8) ?? by;
+    const villagerNames = ['Mira', 'Tomas', 'Elowen', 'Bram', 'Sora', 'Piet', 'Nadia', 'Corin', 'Isla', 'Rook', 'Hana', 'Doran'];
+    const add = (key: string, type: string, dx: number, dz: number, extra: Partial<{ name: string; traderId: string; role: string; spot: number }> = {}): void => {
+      const full = `${poi.id}:${key}`;
+      if (this.deadNpcs.has(full) || this.npcs.some(n => n.uid === `n_${full}`)) return;
+      this.spawnNpc({ uid: full, type, x: px + dx + 0.5, z: pz + dz + 0.5, y: top(dx, dz), villagePoiId: poi.id, ...extra });
+    };
+    // primary specialist trader at the market stall, sometimes a second general merchant
+    add('trader0', `trader_${st.trader}`, -3, 3, { traderId: `${poi.id}:t0`, role: 'trader', spot: 0 });
+    const h = hashString(poi.id, 11);
+    if (h > 0.4) add('trader1', h > 0.75 ? 'trader_general' : 'trader_mineral', -3, 4, { traderId: `${poi.id}:t1`, role: 'trader', spot: 1 });
+    // guards patrol the plaza
+    const guards = 2 + (h > 0.55 ? 1 : 0);
+    for (let i = 0; i < guards; i++) { const a = (i / 3) * Math.PI * 2 + h * 3; add(`guard${i}`, 'guard', Math.round(Math.cos(a) * 6), Math.round(Math.sin(a) * 6), { role: 'guard', spot: i + 1 }); }
+    // residents with jobs and daily routines
+    const villagers = 4 + Math.floor(h * 3);
+    const roles = ['farmer', 'worker', 'elder', 'farmer', 'worker', 'trader'];
+    for (let i = 0; i < villagers; i++) {
+      const a = (i / villagers) * Math.PI * 2 + 0.7;
+      const r = 3 + (i % 3) * 1.6;
+      add(`villager${i}`, 'villager', Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r), { role: roles[i % roles.length], name: villagerNames[(i + Math.floor(h * 12)) % villagerNames.length], spot: i });
+    }
+  }
+
+  private populateCamp(poi: POI): void {
+    if (this.state.clearedCamps.includes(poi.id)) return;
+    const strength = Math.max(1, this.state.campStrength[poi.id] || 1);
+    const px = Math.floor(poi.x), pz = Math.floor(poi.z), by = Math.floor(poi.y);
+    const top = (dx: number, dz: number): number => this.world.floorBelow(px + dx + 0.5, pz + dz + 0.5, by + 2, 8) ?? by;
+    const bossCamp = hashString(poi.id, 4) > 0.6;
+    const leaderType = strength >= 3 && bossCamp ? 'bandit_boss' : hashString(poi.id, 6) > 0.35 ? 'bandit_leader' : 'bandit_captain';
+    const roster: [string, string, number, number, string][] = [
+      ['leader', leaderType, 0, 2, 'leader'],
+      ['b1', 'bandit_heavy', -3, 1, 'melee'], ['b2', 'bandit_archer', 3, 2, 'archer'], ['b3', 'bandit_raider', 2, -3, 'melee'],
+      ['b4', 'bandit_scavenger', -2, -3, 'melee'], ['b5', strength >= 2 ? 'bandit_scout' : 'bandit_scavenger', 4, 0, 'melee'],
+      ['b6', strength >= 3 ? 'bandit_captain' : 'bandit_raider', -4, 2, 'melee'],
+    ];
+    const count = Math.min(roster.length, 4 + strength);
+    for (let i = 0; i < count; i++) {
+      const [uidk, type, dx, dz, role] = roster[i];
+      const full = `${poi.id}:${uidk}`;
+      if (this.deadNpcs.has(full) || this.npcs.some(n => n.uid === `n_${full}`)) continue;
+      this.spawnNpc({ uid: full, type, x: px + dx + 0.5, z: pz + dz + 0.5, y: top(dx, dz), faction: 'bandit', home: poi.id, role, villagePoiId: poi.id });
+    }
+  }
+
+  private rollBanditType(x: number, z: number): string {
+    let nearestVillage = 9999;
+    for (const poi of this.world.pois) if (poi.kind === 'village' && poi.live) nearestVillage = Math.min(nearestVillage, Math.hypot(poi.x - x, poi.z - z));
+    const danger = clamp((nearestVillage - 30) / 140, 0, 1) * 0.6 + clamp((this.dayNumber - 1) / 20, 0, 1) * 0.4;
+    const r = Math.random();
+    if (r < 0.05 + danger * 0.1) return Math.random() < 0.2 ? 'bandit_boss' : 'bandit_captain';
+    if (r < 0.2 + danger * 0.2) return 'bandit_heavy';
+    if (r < 0.38) return 'bandit_archer';
+    if (r < 0.55) return 'bandit_scout';
+    if (r < 0.8) return 'bandit_raider';
+    return 'bandit_scavenger';
+  }
+
+  private spawnBanditGroup(dist: number, size: number, opts: { eventTag?: string; cx?: number; cz?: number; types?: string[]; home?: string } = {}): Mob[] {
+    const p = this.state.player;
+    const out: Mob[] = [];
+    for (let tries = 0; tries < 14; tries++) {
+      const ang = Math.random() * Math.PI * 2;
+      const cx = clamp((opts.cx ?? p.x) + Math.cos(ang) * dist, 6, WORLD_SIZE - 7), cz = clamp((opts.cz ?? p.z) + Math.sin(ang) * dist, 6, WORLD_SIZE - 7);
+      if (this.world.columnBiome(Math.floor(cx), Math.floor(cz)).id === 0) continue;
+      // events (mine raids, village help) may deliberately spawn right at a base or settlement
+      if (!opts.eventTag && this.baseNear(cx, cz, 4)) continue;
+      for (let i = 0; i < size; i++) {
+        const x = clamp(cx + (Math.random() - 0.5) * 5, 5, WORLD_SIZE - 6), z = clamp(cz + (Math.random() - 0.5) * 5, 5, WORLD_SIZE - 6);
+        if (this.world.columnBiome(Math.floor(x), Math.floor(z)).id === 0) continue;
+        const type = opts.types?.[i % opts.types.length] || this.rollBanditType(cx, cz);
+        const m = this.spawnNpc({ type, x, z, faction: 'bandit', eventTag: opts.eventTag, home: opts.home, role: type === 'bandit_leader' || type === 'bandit_boss' ? 'leader' : 'melee' });
+        if (m) out.push(m);
+      }
+      if (out.length) return out;
+    }
+    return out;
+  }
+
+  private updateNpcs(dt: number, now: number): void {
+    const p = this.state.player;
+    this.npcSpawnT -= dt;
+    if (this.npcSpawnT <= 0) {
+      this.npcSpawnT = 1.6;
+      for (const poi of this.world.pois) {
+        const d = Math.hypot(poi.x - p.x, poi.z - p.z);
+        if (poi.kind === 'village' && poi.live) {
+          if (d < 52 && !this.state.visitedVillages.includes(poi.id)) {
+            this.state.visitedVillages.push(poi.id); this.state.stats.villagesFound++; this.unlock('village_found');
+            this.addXp(30);
+            this.ui.toast(`Discovered ${poi.name} — ${villageStyle(poi.style).label} settlement. Talk to villagers and trade with merchants!`, 'good');
+            this.audio.levelUp();
+          }
+          if (d < 66) this.populateVillage(poi);
+          if (d > 120) for (let i = this.npcs.length - 1; i >= 0; i--) { const n = this.npcs[i]; if (n.faction === 'village' && n.villagePoiId === poi.id) { this.removeMob(n); this.npcs.splice(i, 1); } }
+        } else if (poi.kind === 'camp' && d < 70) this.populateCamp(poi);
+      }
+      // roaming bandit groups on roads and in the wilds
+      const roamers = this.npcs.filter(n => n.faction === 'bandit' && !n.npcHome).length;
+      if (roamers < 4 && this.npcs.length < 30 && Math.random() < 0.45) this.spawnBanditGroup(26 + Math.random() * 12, 2 + Math.floor(Math.random() * 3));
+    }
+    for (let i = this.npcs.length - 1; i >= 0; i--) {
+      const n = this.npcs[i];
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if ((d > 108 && !n.eventTag) || (n.eventTag && d > 150)) { this.removeMob(n); this.npcs.splice(i, 1); continue; }
+      this.updateNpc(n, dt, now);
+    }
+  }
+
+  private villageCenter(m: Mob): { x: number; z: number } {
+    if (m.villagePoiId) {
+      const poi = this.world.pois.find(q => q.id === m.villagePoiId);
+      if (poi) return { x: poi.x, z: poi.z };
+    }
+    return { x: m.homeX, z: m.homeZ };
+  }
+
+  private npcArrow(m: Mob, dmg: number): void {
+    const sx = m.x, sy = m.y + 1.5, sz = m.z;
+    const dirX = -Math.sin(m.yaw), dirZ = -Math.cos(m.yaw);
+    const mesh = buildToolMesh('arrows') || new THREE.Group();
+    mesh.position.set(sx, sy, sz); this.scene.add(mesh);
+    this.projectiles.push({ group: mesh, x: sx, y: sy, z: sz, vx: dirX * 20, vy: 2.0, vz: dirZ * 20, life: 3.2, kind: 'arrow', dmg, speed: 22, source: 'bandit', alive: true, age: 0, forPlayer: true });
+    this.audio.shot();
+  }
+
+  private updateNpc(m: Mob, dt: number, now: number): void {
+    m.splash = 0;
+    if (m.stateTimer > 0) m.stateTimer -= dt;
+    if (m.attackCd > 0) m.attackCd -= dt;
+    const p = this.state.player;
+    const dP = Math.hypot(p.x - m.x, p.z - m.z);
+    let mode = 'idle';
+    if (m.faction === 'bandit') {
+      const bt = (m.npcType || 'bandit_scavenger').replace('bandit_', '') as BanditType;
+      const bd = BANDIT_DEFS[bt] || BANDIT_DEFS.scavenger;
+      const neutral = !m.eventTag && (bt === 'scavenger' || bt === 'scout');
+      if (!m.aggro && dP < (neutral ? 4.5 : bd.hostileRange) && Math.abs(m.y - p.y) < 4) { m.aggro = true; m.aggroUntil = now + 24; }
+      if (m.aggro && now > m.aggroUntil) m.aggro = false;
+      // pick an enemy: village guards, deployed Pals, aggressive wild Pals
+      let enemy: Mob | null = null; let enemyD = 13;
+      for (const o of this.npcs) {
+        if (o.faction !== 'village') continue;
+        const d = Math.hypot(o.x - m.x, o.z - m.z) - (o.npcRole === 'guard' ? 3 : 0);
+        if (d < enemyD) { enemyD = d; enemy = o; }
+      }
+      for (const o of this.palMobs.values()) { const d = Math.hypot(o.x - m.x, o.z - m.z); if (d < enemyD) { enemyD = d; enemy = o; } }
+      for (const o of this.wildMobs) { if ((o.temper === 'peaceful' && !o.aggro) || o.boss) continue; const d = Math.hypot(o.x - m.x, o.z - m.z); if (d < 9 && d < enemyD) { enemyD = d; enemy = o; } }
+      const huntPlayer = (m.aggro && dP < 30) || (m.eventTag === 'village_help' && dP < 8);
+      const raidMine = m.eventTag === 'mine_raid';
+      if (raidMine && dP > 4) {
+        const targetSt = this.nearestStructForRaid(m.x, m.z, 30);
+        if (targetSt) {
+          const dx = targetSt.data.x - m.x, dz = targetSt.data.z - m.z; const d = Math.hypot(dx, dz) || 1;
+          if (d > 2.0) this.tryMobStep(m, targetSt.data.x, targetSt.data.z, m.spd, dt);
+          else if (m.attackCd <= 0) { m.attackCd = 1.25; m.stateTimer = 0.32; this.damageStructure(targetSt, 7 + m.atk * 0.4); this.audio.hit(); }
+          m.state = 'raid'; this.placeMobModel(m, dt, m.stateTimer > 0 ? 'attack' : 'idle'); return;
+        }
+      }
+      if (huntPlayer && (!enemy || dP <= enemyD + 2)) {
+        m.state = 'chase';
+        if (m.ranged) {
+          if (dP > 4.5) { if (dP > 15) this.tryMobStep(m, p.x, p.z, m.spd, dt); }
+          else this.tryMobStep(m, m.x + (m.x - p.x), m.z + (m.z - p.z), m.spd, dt);
+          if (dP < 24 && m.attackCd <= 0) { m.attackCd = 2.2; m.stateTimer = 0.3; m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); this.npcArrow(m, m.atk * 0.8); }
+        } else {
+          if (dP > 2.0) { m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); this.tryMobStep(m, p.x, p.z, m.spd * 1.05, dt); }
+          else if (m.attackCd <= 0) { m.attackCd = 1.25; m.stateTimer = 0.32; this.hurtPlayer(Math.max(2, m.atk * 0.85), 'bandit'); }
+        }
+        mode = m.stateTimer > 0 ? 'attack' : 'idle';
+      } else if (enemy) {
+        m.state = 'fight';
+        const ex = enemy.x, ez = enemy.z; const dx = ex - m.x, dz = ez - m.z; const d = Math.hypot(dx, dz) || 1;
+        m.yaw = Math.atan2(-dx / d, -dz / d);
+        if (m.ranged) {
+          if (d > 16) this.tryMobStep(m, ex, ez, m.spd, dt);
+          if (d < 20 && m.attackCd <= 0) { m.attackCd = 2.1; m.stateTimer = 0.3; this.spawnOrb(m.x, m.y + 1.4, m.z, enemy, '#ffb36b', m.atk * 0.8, 'bandit'); this.audio.shot(); }
+        } else {
+          if (d > 1.95) this.tryMobStep(m, ex, ez, m.spd, dt);
+          else if (m.attackCd <= 0) { m.attackCd = 1.2; m.stateTimer = 0.32; this.damageMob(enemy, m.atk, 'bandit'); }
+        }
+        mode = m.stateTimer > 0 ? 'attack' : 'idle';
+      } else {
+        // patrol or wander around home / camp
+        m.state = 'roam'; m.thinkTimer -= dt;
+        const dT = Math.hypot(m.targetX - m.x, m.targetZ - m.z);
+        if (m.thinkTimer <= 0 || dT < 0.7) {
+          m.thinkTimer = 3 + Math.random() * 5;
+          const hx = m.npcHome ? (this.world.pois.find(q => q.id === m.npcHome)?.x ?? m.homeX) : m.homeX;
+          const hz = m.npcHome ? (this.world.pois.find(q => q.id === m.npcHome)?.z ?? m.homeZ) : m.homeZ;
+          const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * (m.npcHome ? 7 : 12);
+          m.targetX = clamp(hx + Math.cos(a) * r, 4, WORLD_SIZE - 5); m.targetZ = clamp(hz + Math.sin(a) * r, 4, WORLD_SIZE - 5);
+        }
+        if (dT > 0.8) this.tryMobStep(m, m.targetX, m.targetZ, m.spd * 0.42, dt);
+      }
+      this.placeMobModel(m, dt, mode);
+      return;
+    }
+    // ---- villagers, traders and guards ----
+    const isGuard = m.npcRole === 'guard';
+    let threat: Mob | null = null; let td = 13;
+    for (const b of this.npcs) { if (b.faction !== 'bandit') continue; const d = Math.hypot(b.x - m.x, b.z - m.z); if (d < td) { td = d; threat = b; } }
+    for (const z of this.zombies) { if (z.hp <= 0) continue; const d = Math.hypot(z.x - m.x, z.z - m.z); if (d < Math.min(td, 10)) { td = d; threat = z; } }
+    if (threat && isGuard) {
+      const dx = threat.x - m.x, dz = threat.z - m.z; const d = Math.hypot(dx, dz) || 1;
+      m.yaw = Math.atan2(-dx / d, -dz / d);
+      if (td > 2.0) this.tryMobStep(m, threat.x, threat.z, m.spd, dt);
+      else if (m.attackCd <= 0) { m.attackCd = 1.1; m.stateTimer = 0.3; this.damageMob(threat, m.atk, 'guard'); this.audio.hit(); }
+      m.state = 'fight'; this.placeMobModel(m, dt, m.stateTimer > 0 ? 'attack' : 'idle'); return;
+    }
+    if (threat && !isGuard && td < 9) {
+      const vc = this.villageCenter(m);
+      const tx = m.x + (m.x - threat.x) + (vc.x - m.x) * 0.15, tz = m.z + (m.z - threat.z) + (vc.z - m.z) * 0.15;
+      this.tryMobStep(m, clamp(tx, 3, WORLD_SIZE - 4), clamp(tz, 3, WORLD_SIZE - 4), m.spd * 1.9, dt);
+      m.state = 'flee'; this.placeMobModel(m, dt, 'idle'); return;
+    }
+    if (m.eventTag) { m.state = 'idle'; this.placeMobModel(m, dt, 'idle'); return; }
+    const hour = this.hour;
+    const sleeping = hour >= 22 || hour < 6;
+    if (sleeping) { m.state = 'sleep'; this.placeMobModel(m, dt, 'idle'); return; }
+    const social = hour >= 19 && hour < 22;
+    const vc = this.villageCenter(m);
+    const spot = m.scheduleSpot ?? 0;
+    let tx = m.homeX, tz = m.homeZ;
+    if (social && !m.npcType?.startsWith('trader_') && !isGuard) { const a = spot * 1.3; tx = vc.x + Math.cos(a) * 2.5; tz = vc.z + Math.sin(a) * 2.5; }
+    else if (isGuard) { const a = now * 0.1 + spot * 1.9; tx = vc.x + Math.cos(a) * 7; tz = vc.z + Math.sin(a) * 7; }
+    else if (m.npcRole === 'farmer') { tx = vc.x + 12.5 + (spot % 3); tz = vc.z - 3.5 + (spot % 2); }
+    else if (m.npcRole === 'worker') { tx = vc.x - 3 + (spot % 2) * 2; tz = vc.z - 3; }
+    const dT = Math.hypot(tx - m.x, tz - m.z);
+    if (dT > 0.9) { this.tryMobStep(m, tx, tz, m.spd * (social ? 0.8 : 0.95), dt); m.state = 'walk'; }
+    else { m.state = m.npcRole === 'farmer' ? 'work' : m.npcType?.startsWith('trader_') ? 'trade' : 'idle'; if (m.state === 'work') mode = 'work'; }
+    this.placeMobModel(m, dt, mode);
+  }
+
+  // ---- Dynamic world events --------------------------------------------------
+  private nearestLiveVillage(x: number, z: number, maxD: number): POI | null {
+    let best: POI | null = null; let bd = maxD;
+    for (const poi of this.world.pois) {
+      if (poi.kind !== 'village' || !poi.live) continue;
+      const d = Math.hypot(poi.x - x, poi.z - z);
+      if (d < bd) { bd = d; best = poi; }
+    }
+    return best;
+  }
+  private findEventSpot(cx: number, cz: number, minR: number, maxR: number): { x: number; z: number; y: number } | null {
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR);
+      const x = clamp(cx + Math.cos(a) * r, 6, WORLD_SIZE - 7), z = clamp(cz + Math.sin(a) * r, 6, WORLD_SIZE - 7);
+      const bio = this.world.columnBiome(Math.floor(x), Math.floor(z));
+      if (bio.id === 0 || bio.id === 1) continue;
+      if (this.baseNear(x, z, 7)) continue;
+      const y = this.surfaceSpawnPoint(x, z);
+      if (y === null) continue;
+      return { x, z, y };
+    }
+    return null;
+  }
+  private eventHostilesAlive(kind: WorldEventKind): number {
+    let n = 0;
+    for (const m of this.npcs) if (m.eventTag === kind && m.faction === 'bandit') n++;
+    for (const m of this.zombies) if (m.eventTag === kind) n++;
+    for (const m of this.wildMobs) if (m.eventTag === kind) n++;
+    return n;
+  }
+
+  /** Starts a random world event (or a specific one when forced). Returns true when the event started. */
+  startRandomEvent(forced?: WorldEventKind): boolean {
+    if (this.event || !this.world || !this.state) return false;
+    const p = this.state.player;
+    const village = this.nearestLiveVillage(p.x, p.z, 190);
+    const mines = [...this.structs.values()].filter(s => isMineType(s.data.type) && s.data.baseId).sort((a, b) => Math.hypot(a.data.x - p.x, a.data.z - p.z) - Math.hypot(b.data.x - p.x, b.data.z - p.z));
+    const pool: WorldEventKind[] = ['merchant_caravan', 'bandit_caravan', 'pal_migration', 'storm_rare_pal', 'zombie_horde', 'alpha_ore'];
+    if (village) pool.push('village_attack', 'village_help');
+    if (mines.length) pool.push('mine_raid', 'mine_raid');
+    const kind: WorldEventKind = forced || pool[Math.floor(Math.random() * pool.length)];
+    const def = EVENT_DEFS[kind];
+    let total = 0; let reward = def.hostile; let ex = p.x, ez = p.z; let poiId: string | undefined; let baseId: string | undefined; let structureId: string | undefined;
+
+    if (kind === 'merchant_caravan') {
+      const spot = this.findEventSpot(p.x, p.z, 18, 26); if (!spot) return false;
+      ex = spot.x; ez = spot.z;
+      const ttype = ['trader_general', 'trader_advanced', 'trader_mineral', 'trader_pal_material', 'trader_wood'][Math.floor(Math.random() * 5)];
+      const traderId = `evt_${kind}_${Math.floor(this.state.worldTime)}_${Math.floor(Math.random() * 1e6)}`;
+      this.spawnNpc({ type: ttype, x: spot.x, z: spot.z, y: spot.y, traderId, role: 'trader', eventTag: kind });
+      for (let i = 0; i < 2; i++) this.spawnNpc({ type: 'guard', x: spot.x + (i === 0 ? 1.6 : -1.6), z: spot.z + 1.2, y: spot.y, role: 'guard', eventTag: kind });
+      reward = false;
+    } else if (kind === 'bandit_caravan') {
+      const spot = this.findEventSpot(p.x, p.z, 20, 28); if (!spot) return false;
+      ex = spot.x; ez = spot.z;
+      const types = ['bandit_scavenger', 'bandit_raider', 'bandit_archer', 'bandit_scavenger', 'bandit_scout'];
+      const spawned = this.spawnBanditGroup(0, 4, { cx: spot.x, cz: spot.z, types, eventTag: kind });
+      if (!spawned.length) return false;
+      total = spawned.length;
+    } else if (kind === 'village_attack' || kind === 'village_help') {
+      if (!village) return false;
+      ex = village.x; ez = village.z; poiId = village.id;
+      if (kind === 'village_attack') {
+        const poolS = PAL_SPECIES.filter(s => s.rarity >= 1 && s.elements.some(e => e !== 'grass' && e !== 'water'));
+        for (let i = 0; i < 3; i++) {
+          const sp = poolS[Math.floor(Math.random() * poolS.length)];
+          const a = Math.random() * Math.PI * 2;
+          const x = clamp(village.x + Math.cos(a) * (11 + Math.random() * 4), 6, WORLD_SIZE - 7), z = clamp(village.z + Math.sin(a) * (11 + Math.random() * 4), 6, WORLD_SIZE - 7);
+          const m = this.spawnWildPal({ species: sp, x, z, level: 8 + this.dayNumber + Math.floor(Math.random() * 4), boss: i === 0 && this.dayNumber >= 3, temper: 'aggressive', eventTag: kind, quiet: true });
+          if (m) { m.homeX = village.x; m.homeZ = village.z; total++; }
+        }
+        if (!total) return false;
+      } else {
+        const spawned = this.spawnBanditGroup(0, 4, { cx: village.x, cz: village.z, types: ['bandit_raider', 'bandit_raider', 'bandit_archer', 'bandit_captain'], eventTag: kind });
+        if (!spawned.length) return false;
+        total = spawned.length;
+      }
+    } else if (kind === 'mine_raid') {
+      const mine = mines[0]; if (!mine) return false;
+      ex = mine.data.x; ez = mine.data.z; baseId = mine.data.baseId; structureId = mine.data.id;
+      const spawned = this.spawnBanditGroup(13, 4, { cx: mine.data.x, cz: mine.data.z, types: ['bandit_raider', 'bandit_heavy', 'bandit_archer', 'bandit_raider'], eventTag: kind });
+      if (!spawned.length) return false;
+      total = spawned.length;
+    } else if (kind === 'pal_migration') {
+      const dir = Math.random() * Math.PI * 2;
+      const cx = clamp(p.x + Math.cos(dir) * 30, 10, WORLD_SIZE - 11), cz = clamp(p.z + Math.sin(dir) * 30, 10, WORLD_SIZE - 11);
+      const bio = this.world.columnBiome(Math.floor(cx), Math.floor(cz));
+      const sp = pickWildSpecies(bio.key, this.isNight, Math.random);
+      if (!sp) return false;
+      ex = cx; ez = cz;
+      for (let i = 0; i < 7; i++) {
+        const ox = Math.cos(dir + Math.PI / 2) * (i - 3) * 2.2 + (Math.random() - 0.5) * 1.5;
+        const oz = Math.sin(dir + Math.PI / 2) * (i - 3) * 2.2 + (Math.random() - 0.5) * 1.5;
+        const m = this.spawnWildPal({ species: sp, x: clamp(cx + ox, 6, WORLD_SIZE - 7), z: clamp(cz + oz, 6, WORLD_SIZE - 7), level: 3 + Math.floor(Math.random() * 6), temper: 'peaceful', eventTag: kind, quiet: true });
+        if (m) { m.behavior = 'wander'; m.behaviorT = 90; m.targetX = clamp(cx + Math.cos(dir) * 30 + ox, 6, WORLD_SIZE - 7); m.targetZ = clamp(cz + Math.sin(dir) * 30 + oz, 6, WORLD_SIZE - 7); }
+      }
+      reward = false;
+    } else if (kind === 'storm_rare_pal') {
+      const spot = this.findEventSpot(p.x, p.z, 20, 28); if (!spot) return false;
+      ex = spot.x; ez = spot.z;
+      const rare = PAL_SPECIES.filter(s => s.rarity >= 2);
+      const sp = rare[Math.floor(Math.random() * rare.length)];
+      const m = this.spawnWildPal({ species: sp, x: spot.x, z: spot.z, level: 16 + Math.floor(this.dayNumber * 1.5), boss: sp.rarity >= 3, temper: 'aggressive', eventTag: kind, quiet: true });
+      if (!m) return false;
+      total = 1;
+    } else if (kind === 'zombie_horde') {
+      const anchor = village ? { x: village.x, z: village.z } : { x: p.x, z: p.z };
+      ex = anchor.x; ez = anchor.z; poiId = village?.id;
+      const types: ZombieType[] = ['standard', 'fast', 'standard', this.dayNumber >= 3 ? 'armored' : 'poison', 'standard', 'fast'];
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * Math.PI * 2, r = 15 + Math.random() * 6;
+        const x = clamp(anchor.x + Math.cos(a) * r, 5, WORLD_SIZE - 6), z = clamp(anchor.z + Math.sin(a) * r, 5, WORLD_SIZE - 6);
+        const top = this.surfaceSpawnPoint(x, z); if (top === null) continue;
+        this.spawnZombieAt(types[i % types.length], x, z, top, { bonusLevel: 1, eventTag: kind, aggro: true });
+        total++;
+      }
+      if (!total) return false;
+    } else if (kind === 'alpha_ore') {
+      for (let i = 0; i < 48; i++) {
+        const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 26;
+        const x = clamp(p.x + Math.cos(a) * r, 8, WORLD_SIZE - 9), z = clamp(p.z + Math.sin(a) * r, 8, WORLD_SIZE - 9);
+        const dep = this.world.depositAt(x, z);
+        if (!dep || dep.richness < 1.35) continue;
+        const sp = PAL_SPECIES.filter(s => s.rarity >= 1)[Math.floor(Math.random() * PAL_SPECIES.filter(s => s.rarity >= 1).length)];
+        if (this.surfaceSpawnPoint(x, z) === null) continue;
+        // let the defended column's deposit kind guide the guardian's element
+        const el: Element = dep.kind === 'coal' ? 'fire' : dep.kind === 'crystal' ? 'electric' : dep.kind === 'gold' ? 'earth' : 'earth';
+        const biased = PAL_SPECIES.filter(s => s.rarity >= 1 && s.elements.includes(el));
+        const chosen = biased.length ? biased[Math.floor(Math.random() * biased.length)] : sp;
+        const m = this.spawnWildPal({ species: chosen, x, z, level: 14 + Math.floor(this.dayNumber * 2), boss: true, temper: 'aggressive', eventTag: kind, quiet: true });
+        if (!m) continue;
+        ex = x; ez = z; total = 1;
+        this.ui.toast(`An Alpha ${chosen.name} guards a ${dep.kind} deposit (richness ${dep.richness.toFixed(1)}) nearby!`, 'info');
+        break;
+      }
+      if (!total) return false;
+    }
+
+    this.event = { kind, title: def.title, desc: def.desc, x: ex, z: ez, endsAt: this.state.worldTime + def.duration, total, resolved: false, reward, poiId, baseId, structureId };
+    this.eventT = 0.5;
+    this.audio.raid();
+    this.ui.toast(`EVENT · ${def.title}: ${def.desc}`, 'info');
+    return true;
+  }
+
+  private endEvent(success: boolean): void {
+    const ev = this.event;
+    if (!ev) return;
+    this.event = null;
+    for (const arr of [this.npcs, this.zombies, this.wildMobs] as Mob[][]) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const m = arr[i];
+        if (m.eventTag === ev.kind) { this.removeMob(m); arr.splice(i, 1); }
+      }
+    }
+    const def = EVENT_DEFS[ev.kind];
+    if (success && ev.reward) {
+      this.addGold(def.rewardGold, true);
+      this.addXp(def.rewardXp);
+      this.state.stats.eventsDone++;
+      this.unlock('event_done');
+      this.ui.toast(`${ev.title} resolved! Reward: ${def.rewardGold} gold.`, 'good');
+      this.audio.levelUp();
+    } else if (ev.reward) this.ui.toast(`${ev.title} ended. The threat moved on.`, 'info');
+    else this.ui.toast(`${ev.title} has moved on.`, 'info');
+    this.saveGame(false);
+  }
+
+  private updateEvents(dt: number): void {
+    this.eventT -= dt;
+    const ev = this.event;
+    if (ev) {
+      if (this.eventT <= 0) {
+        this.eventT = 1;
+        if (ev.total > 0 && !ev.resolved) {
+          if (this.eventHostilesAlive(ev.kind) <= 0) ev.resolved = true;
+        }
+        // the event is cancelled when its protected mine is destroyed
+        if (ev.kind === 'mine_raid' && ev.structureId && !this.structs.has(ev.structureId)) { this.endEvent(false); return; }
+      }
+      if (this.state.worldTime >= ev.endsAt || ev.resolved) this.endEvent(ev.resolved && ev.reward);
+      return;
+    }
+    this.eventNextT -= dt;
+    if (this.eventNextT <= 0) {
+      this.eventNextT = 48 + Math.random() * 34;
+      if (this.state.raid.active) return;
+      this.startRandomEvent();
+    }
+  }
+
+  /** Distant simulation: traders restock, bandit camps grow, everything persists while far away. */
+  private updateDistant(dt: number): void {
+    this.distantT -= dt;
+    if (this.distantT > 0) return;
+    this.distantT = 4;
+    for (const id of Object.keys(this.state.traders)) this.refreshTrader(id, this.state.traders[id]);
+    for (const poi of this.world.pois) {
+      if (poi.kind !== 'camp') continue;
+      if (this.state.clearedCamps.includes(poi.id)) { delete this.state.campStrength[poi.id]; continue; }
+      const target = Math.min(4, 1 + Math.floor((this.dayNumber - 1) / 2));
+      if (target > (this.state.campStrength[poi.id] || 1)) this.state.campStrength[poi.id] = target;
+    }
+    void dt;
+  }
+
+  // -------------------------------------------------------------------------
   // Objectives, UI action bridge and mobile controls
   // -------------------------------------------------------------------------
   checkObjective(): void {
@@ -3379,6 +4379,11 @@ export class Game {
       case 'withdraw': { const i = arg.indexOf('|'); this.withdrawStock(arg.slice(0, i), arg.slice(i + 1)); break; }
       case 'breed': { const [baseId, a, b] = arg.split('|'); this.startBreed(baseId, a, b); break; }
       case 'hatch': { const [baseId, eggId] = arg.split('|'); this.hatchEgg(baseId, eggId); break; }
+      case 'trade_buy': { const i = arg.lastIndexOf('|'); if (i > 0) this.tradeBuy(arg.slice(0, i), arg.slice(i + 1)); break; }
+      case 'trade_sell': { const [traderId, item, n] = arg.split('|'); if (traderId && item) this.tradeSell(traderId, item, n || '1'); break; }
+      case 'upgrade_mine': this.upgradeMine(arg); break;
+      case 'assign_mine': { const i = arg.indexOf('|'); if (i > 0) this.assignPalToMine(arg.slice(0, i), arg.slice(i + 1)); break; }
+      case 'unassign_mine': this.setPalJob(arg, 'auto'); break;
       case 'save': this.saveGame(true); break;
       case 'quit': this.quitToTitle(); break;
       case 'resume': case 'close': this.ui.closePanel(); break;

@@ -7,6 +7,7 @@ import {
   PAL_BY_ID, PAL_SPECIES, PAL_RARITY, PAL_RARITY_COLORS, PAL_TRAITS, TRAIT_BY_ID, palStats, palPalette, type PalSpecies,
 } from '../paldata';
 import { icon, palIcon } from './icons';
+import { TRADER_DEFS, traderAccepts, itemValue, mineWorkerCap, type TraderKind } from '../social';
 import type { PalInstance, StructureData, IconShape, Cost } from '../types';
 
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -442,12 +443,100 @@ function palsPanel(ui: UI): string {
 }
 
 // ---------------------------------------------------------------------------
+// Gold, traders and resource mines (living-world expansion)
+// ---------------------------------------------------------------------------
+function goldBanner(ui: UI): string {
+  const g = ui.game;
+  return `<div class="gold-banner">${icon('core', '#ffd23c', '#fff3a8')}<div><b>${g.state.gold} Gold Coins</b><small>Earn gold by trading resources, bandit loot, dynamic events and dungeons. Your gold is saved with the world.</small></div></div>`;
+}
+
+function tradePanel(ui: UI): string {
+  const g = ui.game, st = g.state;
+  const id = ui.activeTraderId || '';
+  const t = st.traders[id];
+  if (!t) return `<div class="empty">This trader has moved on.</div>`;
+  const kind = t.kind as TraderKind;
+  const def = TRADER_DEFS[kind] || TRADER_DEFS.general;
+  const npc = g.npcs.find(n => n.traderId === id);
+  const left = Math.max(0, Math.ceil(t.refreshAt - st.worldTime));
+  const stockRows = def.stock.map(([item]) => {
+    const qty = t.stock[item] || 0;
+    const price = g.tradePriceBuy(kind, item);
+    const d = ITEMS[item]; if (!d) return '';
+    const can = qty > 0 && st.gold >= price;
+    return `<div class="trade-row ${qty > 0 ? '' : 'off'}">
+      <span class="trade-ico">${icon(d.shape, d.c1, d.c2)}</span>
+      <div class="trade-mid"><b>${esc(d.name)}</b><small>${esc(d.desc || '')}</small></div>
+      <span class="trade-qty">${qty} left</span>
+      <span class="trade-price">${price} <i class="coin-dot"></i></span>
+      <button class="btn tiny ${can ? 'primary' : 'ghost'}" data-action="trade_buy" data-arg="${esc(id)}|${item}" ${can ? '' : 'disabled'}>Buy</button>
+    </div>`;
+  }).join('');
+  const sellIds = Object.keys(st.inv).filter(item => (st.inv[item] || 0) > 0 && traderAccepts(kind, item))
+    .sort((a, b) => itemValue(b) * (st.inv[b] || 0) - itemValue(a) * (st.inv[a] || 0));
+  const sellRows = sellIds.map(item => {
+    const d = ITEMS[item]; if (!d) return '';
+    const have = st.inv[item] || 0;
+    const price = g.tradePriceSell(kind, item);
+    const can = t.gold >= price;
+    return `<div class="trade-row">
+      <span class="trade-ico">${icon(d.shape, d.c1, d.c2)}</span>
+      <div class="trade-mid"><b>${esc(d.name)} ×${have}</b><small>Base value ${itemValue(item)} gold</small></div>
+      <span class="trade-price">${price} <i class="coin-dot"></i></span>
+      <button class="btn tiny ${can ? 'gold' : 'ghost'}" data-action="trade_sell" data-arg="${esc(id)}|${item}|1" ${can ? '' : 'disabled'}>Sell 1</button>
+      <button class="btn tiny ${can ? 'primary' : 'ghost'}" data-action="trade_sell" data-arg="${esc(id)}|${item}|all" ${can ? '' : 'disabled'}>Sell all</button>
+    </div>`;
+  }).join('');
+  return `${goldBanner(ui)}
+    <div class="trade-head">
+      <div><b>${esc(npc?.name || def.title)}</b> <span class="pill">${esc(def.title)}</span><small>${esc(def.blurb)}</small></div>
+      <div class="trade-purse"><span>Trader gold</span><b>${t.gold}</b><span>Restock in ${left}s</span></div>
+    </div>
+    <h4 class="sec-title">Buy from ${esc(def.title)} <small>Prices rise with rarity. Stock and trader gold refresh over time.</small></h4>
+    <div class="trade-list">${stockRows || '<div class="empty small">No stock.</div>'}</div>
+    <h4 class="sec-title">Sell to ${esc(def.title)} <small>Only goods this merchant buys are listed. Bulk sales are limited by the trader's gold.</small></h4>
+    <div class="trade-list">${sellRows || '<div class="empty small">You have nothing this trader wants. Gather logs, ores, creature materials or crafted goods and come back.</div>'}</div>`;
+}
+
+function minePanel(ui: UI): string {
+  const g = ui.game;
+  const id = ui.activeMineId || '';
+  const rep = g.mineReport(id);
+  if (!rep) return `<div class="empty">This mine is no longer here.</div>`;
+  const workersHtml = rep.workers.length
+    ? rep.workers.map(w => `<div class="worker-row"><span class="el" style="--el:${ELEMENT_COLORS[w.element as keyof typeof ELEMENT_COLORS] || '#9fb4c4'}">${esc(ELEMENT_NAMES[w.element as keyof typeof ELEMENT_NAMES] || w.element)}</span><div><b>${esc(w.name)}</b><small>${esc(w.state)}</small></div><button class="btn tiny" data-action="unassign_mine" data-arg="${w.uid}">Unassign</button></div>`).join('')
+    : `<div class="empty small">No Pals assigned yet. Pick a base Pal below to put it to work here.</div>`;
+  const idleHtml = rep.idlePals.slice(0, 10).map(p => `<button class="chip" data-action="assign_mine" data-arg="${p.uid}|${id}">${esc(p.name)} Lv.${p.level} · Assign</button>`).join('');
+  const canUp = rep.level < rep.maxLevel;
+  const nextCap = mineWorkerCap(rep.level + 1);
+  return `<div class="mine-hero">
+      <div><b>${esc(rep.name)}</b> <span class="pill">Upgrade level ${rep.level}/${rep.maxLevel}</span><small>Base: ${esc(rep.baseName || '—')} · Built inside Palbox territory</small></div>
+      <div class="mine-stats">
+        <div><span>Resource type</span><b>${esc(rep.outputName)}</b></div>
+        <div><span>Deposit richness</span><b>${esc(rep.deposit)} · ${rep.richness.toFixed(2)}×</b></div>
+        <div><span>Remaining capacity</span><b>${rep.remaining}</b></div>
+        <div><span>Extraction speed</span><b>${rep.exhausted ? 'Depleted' : rep.perMin > 0 ? 'Active' : 'Waiting'}</b></div>
+        <div><span>Production per minute</span><b>${rep.perMin} / min</b></div>
+        <div><span>Storage</span><b>${rep.stored} / ${rep.storageCap}</b></div>
+        <div><span>Assigned Pals / required</span><b>${rep.assigned} / ${rep.workerCap} worker slots</b></div>
+        <div><span>Resource delivery status</span><b>${esc(rep.delivery)}</b></div>
+      </div>
+    </div>
+    ${canUp ? `<div class="upgrade-box"><div><b>Upgrade to Level ${rep.level + 1}</b><small>+35% extraction speed · worker cap ${rep.workerCap} → ${nextCap} · +30 storage capacity</small></div><div class="cost-row">${costChips(rep.upgradeCost, g.state.inv, true)}</div><button class="btn small ${rep.canUpgrade ? 'primary' : 'ghost'}" data-action="upgrade_mine" data-arg="${id}" ${rep.canUpgrade ? '' : 'disabled'}>${rep.canUpgrade ? 'Upgrade Mine' : 'Missing materials'}</button></div>` : `<div class="upgrade-box maxed"><b>Maximum upgrade level reached</b><small>This extraction facility is fully upgraded.</small></div>`}
+    <div class="note">Earth Pals mine faster (+50%). Fire Pals can smelt ore into ingots while mining. Electric Pals boost extraction (+25%) and a powered generator adds +20%. Handiwork and Transport Pals speed up work and delivery. Dark Pals uncover extra secondary materials. Output fills the mine storage until you withdraw it or upgrade.</div>
+    <h4 class="sec-title">Assigned Pals <small>Workers walk to the mine and animate while extracting.</small></h4>
+    <div class="worker-list">${workersHtml}</div>
+    <h4 class="sec-title">Assign a base Pal <small>${rep.assigned >= rep.workerCap ? 'Mine is full — upgrade for more worker slots.' : 'Earth, Fire, Electric, Water, Dark or mining / lumbering / handiwork Pals can work here.'}</small></h4>
+    <div class="filter-row wrap">${idleHtml || '<span class="muted small">No free Pals in this base. Deploy Pals from the Palbox tab first.</span>'}</div>`;
+}
+
+// ---------------------------------------------------------------------------
 // Inventory, pause, settings, help
 // ---------------------------------------------------------------------------
 function inventoryPanel(ui: UI): string {
   const tabs: [string, string][] = [['items', 'Pack'], ['craft', 'Crafting']];
   const tabBar = `<div class="tab-bar">${tabs.map(([k, l]) => `<button class="tab ${ui.invTab === k ? 'on' : ''}" data-action="inv_tab" data-arg="${k}">${l}</button>`).join('')}</div>`;
-  return tabBar + (ui.invTab === 'craft' ? craftTab(ui) : itemsTab(ui));
+  return tabBar + goldBanner(ui) + (ui.invTab === 'craft' ? craftTab(ui) : itemsTab(ui));
 }
 
 function pausePanel(ui: UI): string {
@@ -460,6 +549,10 @@ function pausePanel(ui: UI): string {
       <div><span>Play time</span><b>${hours}h ${mins}m</b></div>
       <div><span>Base Pals</span><b>${st.pals.length}</b></div>
       <div><span>Objectives</span><b>${st.objectiveStage}/${18}</b></div>
+      <div><span>Gold</span><b>${st.gold}</b></div>
+      <div><span>Trades</span><b>${st.stats.trades}</b></div>
+      <div><span>Bandits defeated</span><b>${st.stats.banditsKilled}</b></div>
+      <div><span>Villages found</span><b>${st.stats.villagesFound}</b></div>
     </div>
     <div class="menu-list">
       <button class="btn primary big" data-action="resume">Resume Adventure</button>
@@ -513,6 +606,10 @@ function helpPanel(_ui: UI): string {
       <li><b>Survive the night:</b> zombies spawn after 19:00. Build walls, Spike Traps, Turrets and a Watchtower. Keep combat Pals at the base. On even days a raid warning appears before 20:00. Exploding zombies blast walls, and some undead break blocks to reach you.</li>
       <li><b>Breed:</b> build a Breeding Facility and Incubator. Pair two stored Pals for an egg that inherits species, elements and traits.</li>
       <li><b>Grow stronger:</b> craft better tools and armor, clear treasure caches, explore dungeons and defeat Alpha and Legendary Pals and Raid Bosses for Monster Cores and Legendary Ore.</li>
+      <li><b>Explore the 512×512 world:</b> travel beyond the horizon to find living villages, desert bazaars, snow towns, coastal piers, frontier forts, industrial settlements, ruins, bandit camps, dungeons and mineshafts. Gold diamonds on the minimap mark villages, red dots mark bandit camps.</li>
+      <li><b>Trade for gold:</b> walk up to a village merchant and press E / INTERACT to open the trade menu. Sell resources and creature materials for gold, buy tools, spheres, seeds and rare goods. Every trader has own stock and gold that refresh over time.</li>
+      <li><b>Build automated resource mines:</b> find a glowing surface ore boulder or a deposit in a cave, then place the matching mine inside your Palbox territory near it (within 7 blocks). The Quarry and Wood Logging Camp need no deposit. Interact with a mine to see richness, remaining capacity, production per minute, storage, delivery status and upgrade level, and to assign Pals. Earth, Fire, Electric, Water, Dark, Handiwork, Mining, Lumbering and Transporting Pals each help.</li>
+      <li><b>Fight bandits and survive events:</b> bandit scavengers, raiders, heavy armor, archers, scouts, captains, leaders and warlords roam the roads and guard camps. Clear a camp leader for a gold reward. Watch the event banner for merchant caravans, bandit caravans, village attacks, mine raids, Pal migrations, storm Pals, zombie hordes and Alpha Pals guarding rich deposits.</li>
     </ol></section>
     <section><h4>Credits &amp; links</h4>
       <p class="small">PALBOUND: WILDLANDS is an original voxel survival sandbox. All 3D models, terrain textures, icons, sounds and music are generated by the game's own code. No third-party game assets are bundled.</p>
@@ -531,6 +628,8 @@ export function renderPanelContent(ui: UI): { title: string; sub: string; body: 
     case 'inventory': return { title: 'Pack & Crafting', sub: 'Select hotbar items, craft tools and manage equipment', body: inventoryPanel(ui) };
     case 'build': return { title: 'Build', sub: 'Blocks, furniture, production, Pal facilities and defenses', body: buildPanel(ui) };
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };
+    case 'trade': return { title: 'Trade', sub: 'Buy and sell goods for gold coins', body: tradePanel(ui) };
+    case 'mine': return { title: 'Resource Mine', sub: 'Deposit, assigned Pals, production, storage and upgrades', body: minePanel(ui) };
     case 'pause': return { title: 'Paused', sub: 'Take a breath, explorer', body: pausePanel(ui) };
     case 'settings': return { title: 'Settings', sub: 'Graphics, sound and controls', body: settingsPanel(ui) };
     case 'help': return { title: 'How to Play', sub: 'Controls, survival tips and credits', body: helpPanel(ui) };

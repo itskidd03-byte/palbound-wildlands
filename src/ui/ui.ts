@@ -1,5 +1,5 @@
 import type { Game } from '../game';
-import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef } from '../data';
+import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef, WORLD_SIZE } from '../data';
 import { icon } from './icons';
 import { renderPanelContent, esc } from './panels';
 import { clamp } from '../core/rng';
@@ -24,6 +24,8 @@ export class UI {
   buildSearch = '';
   craftStation = 'all';
   activeBaseId: string | undefined;
+  activeTraderId: string | undefined;
+  activeMineId: string | undefined;
   codexFilter: CodexFilter = 'all';
   codexSel: string | null = null;
   settingsFrom = 'menu';
@@ -47,6 +49,7 @@ export class UI {
   private objSig = '';
   private timeSig = '';
   private raidSig = '';
+  private eventSig = '';
   private bossSig = '';
   private placingSig = '';
   private pickupCount = 0;
@@ -82,6 +85,7 @@ export class UI {
             <div class="bar-row"><span>STA</span><div class="hud-bar sta"><i id="hud-sta"></i></div><em id="hud-sta-text"></em></div>
             <div class="bar-row"><span>FOOD</span><div class="hud-bar food"><i id="hud-food"></i></div><em id="hud-food-text"></em></div>
             <div class="xpbar"><i id="hud-xp"></i></div>
+            <div class="gold-line" title="Gold Coins"><span class="gold-ico">●</span><b id="hud-gold">0</b><span class="gold-label">GOLD</span></div>
           </div>
           <div class="objective panel-glass" id="hud-objective">
             <span class="obj-tag" id="hud-obj-tag">Objective 1/18</span>
@@ -93,6 +97,7 @@ export class UI {
         <div class="hud-tc">
           <div class="biome-chip panel-glass"><span id="hud-biome">Meadow Plains</span><em id="hud-weather"></em><em id="hud-depth"></em></div>
           <div id="hud-raid" class="raid-banner hidden"></div>
+          <div id="hud-event" class="event-banner hidden"></div>
           <div id="boss-bar" class="boss-bar hidden">
             <div class="boss-top"><span class="boss-tag">BOSS</span><b id="boss-label"></b><em id="boss-text"></em></div>
             <div class="boss-track"><i id="boss-fill"></i></div>
@@ -148,9 +153,9 @@ export class UI {
         <div class="menu-inner">
           <div class="menu-badge">VOXEL SURVIVAL SANDBOX</div>
           <h1 class="logo"><span class="logo-top">PALBOUND</span><span class="logo-sub">WILDLANDS</span></h1>
-          <p class="menu-tag">Mine a living 256-block world. Catch elemental Pals. Build a base that works while you explore. Survive the night.</p>
+          <p class="menu-tag">Explore a living 512-block open world. Visit villages, trade for gold, build automated mines with your Pals, fight roaming bandits and survive the night.</p>
           <div class="menu-chips">
-            <span>256³ voxel world</span><span>200+ blocks deep</span><span>180 Pals</span><span>12 biomes</span><span>8 Palbox levels</span><span>Night raids</span>
+            <span>512×512 world</span><span>Living villages &amp; traders</span><span>Gold economy</span><span>Resource mines</span><span>Bandit camps</span><span>Dynamic events</span><span>180 Pals</span><span>12 biomes</span><span>Night raids</span>
           </div>
           <div class="menu-actions">
             <button id="btn-continue" class="btn primary big hidden" data-action="continue">▶ Continue Adventure</button>
@@ -420,7 +425,7 @@ export class UI {
   showHud(show: boolean): void {
     this.hudEl.classList.toggle('hidden', !show);
     if (show) {
-      this.hotbarSig = ''; this.objSig = ''; this.timeSig = ''; this.raidSig = ''; this.bossSig = ''; this.placingSig = '';
+      this.hotbarSig = ''; this.objSig = ''; this.timeSig = ''; this.raidSig = ''; this.eventSig = ''; this.bossSig = ''; this.placingSig = '';
       this.minimapT = 0;
       try { this.mapBase = this.game.world ? this.game.world.makeMapCanvas() : null; } catch { this.mapBase = null; }
       this.game.joy.x = 0; this.game.joy.y = 0;
@@ -435,9 +440,12 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings') return;
+    if (name === 'trade') this.activeTraderId = opts.traderId;
+    if (name === 'mine') this.activeMineId = opts.mineId;
+    if (name === 'pals' || name === 'trade' || name === 'mine') this.activeBaseId = opts.baseId ?? this.activeBaseId;
     if (name === 'settings') {
       this.settingsFrom = this.panel && this.panel !== 'settings' ? this.panel : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
     }
@@ -583,6 +591,7 @@ export class UI {
     setW('hud-xp', (p.xp / Math.max(1, xpNeed)) * 100);
     setT('hud-lvl', String(p.level));
     setT('hud-xptext', `${Math.floor(p.xp)} / ${xpNeed} XP to Lv.${p.level + 1}`);
+    setT('hud-gold', String(st.gold | 0));
     document.getElementById('hud-hp')?.classList.toggle('low', p.hp / p.maxHp < 0.28);
 
     // ---- objective ----
@@ -634,6 +643,15 @@ export class UI {
       this.raidEl.textContent = raidText;
       this.raidEl.classList.toggle('hidden', !raidText);
       this.raidEl.className = `raid-banner ${raidCls} ${raidText ? '' : 'hidden'}`;
+    }
+
+    // ---- dynamic world event banner ----
+    const ev = g.event;
+    const evText = ev ? `EVENT · ${ev.title} · ${Math.max(0, Math.ceil(ev.endsAt - st.worldTime))}s · ${ev.desc}` : '';
+    if (evText !== this.eventSig) {
+      this.eventSig = evText;
+      const el = document.getElementById('hud-event');
+      if (el) { el.textContent = evText; el.classList.toggle('hidden', !evText); }
     }
 
     // ---- boss bar ----
@@ -730,7 +748,7 @@ export class UI {
       for (const key of st.explored) {
         const [cx, cz] = key.split(',').map(Number);
         if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
-        ctx.rect((cx * 16 / 256) * S, (cz * 16 / 256) * S, (16 / 256) * S + 0.6, (16 / 256) * S + 0.6);
+        ctx.rect((cx * 16 / WORLD_SIZE) * S, (cz * 16 / WORLD_SIZE) * S, (16 / WORLD_SIZE) * S + 0.6, (16 / WORLD_SIZE) * S + 0.6);
       }
       ctx.clip();
       ctx.globalAlpha = 1; ctx.drawImage(this.mapBase, 0, 0, S, S);
@@ -739,14 +757,27 @@ export class UI {
     ctx.globalAlpha = 1;
     // base territory rings
     for (const b of st.bases) {
-      const bx = (b.x / 256) * S, bz = (b.z / 256) * S;
-      const rad = (baseLevelDef(b.level).radius / 256) * S;
+      const bx = (b.x / WORLD_SIZE) * S, bz = (b.z / WORLD_SIZE) * S;
+      const rad = (baseLevelDef(b.level).radius / WORLD_SIZE) * S;
+      if (rad < 1.2) continue;
       ctx.strokeStyle = 'rgba(98,231,255,0.85)'; ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(bx, bz, Math.min(rad, 16), 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#62e7ff'; ctx.beginPath(); ctx.arc(bx, bz, 2.2, 0, Math.PI * 2); ctx.fill();
     }
+    // points of interest: living villages (gold), uncleared bandit camps (red), dungeons (violet)
+    for (const poi of g.world.pois) {
+      const mx = (poi.x / WORLD_SIZE) * S, mz = (poi.z / WORLD_SIZE) * S;
+      if (poi.kind === 'village' && poi.live) {
+        ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = '#3b2a08'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(mx, mz - 3); ctx.lineTo(mx + 3, mz); ctx.lineTo(mx, mz + 3); ctx.lineTo(mx - 3, mz); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (poi.kind === 'camp' && !st.clearedCamps.includes(poi.id)) {
+        ctx.fillStyle = '#ff5c4d'; ctx.beginPath(); ctx.arc(mx, mz, 2, 0, Math.PI * 2); ctx.fill();
+      } else if (poi.kind === 'dungeon') {
+        ctx.fillStyle = '#b58cff'; ctx.beginPath(); ctx.arc(mx, mz, 1.7, 0, Math.PI * 2); ctx.fill();
+      }
+    }
     // player arrow + view cone
-    const px = (p.x / 256) * S, pz = (p.z / 256) * S;
+    const px = (p.x / WORLD_SIZE) * S, pz = (p.z / WORLD_SIZE) * S;
     const dirX = -Math.sin(p.camYaw), dirZ = -Math.cos(p.camYaw);
     const ang = Math.atan2(dirX, -dirZ);
     ctx.save();

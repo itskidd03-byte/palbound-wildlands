@@ -199,6 +199,7 @@ item('cloth', 'Cloth', 'cloth', '#e9e2d1', '#b8a88e', 99, 'resource');
 item('medicine', 'Medicine', 'potion', '#42c976', '#ff7a7a', 99, 'resource', { desc: 'Heals a Pal to full health from the Palbox.' });
 item('bandage', 'Bandage', 'potion', '#f2e7d5', '#e55f6a', 20, 'food', { food: { hunger: 0, heal: 30 }, desc: 'Use to restore 30 health.' });
 item('arrows', 'Arrows', 'arrow', '#d9c08a', '#bfe6ff', 999, 'misc');
+item('gold_coin', 'Gold Coin', 'core', '#ffd23c', '#fff3a8', 9999, 'misc', { desc: 'Currency of the Wildlands. Earn gold by trading, quests, events, dungeons and defeating bandits.' });
 // Pal spheres -------------------------------------------------------------------
 for (const [id, name, c1, c2, mult, tier] of [
   ['basic_sphere', 'Basic Pal Sphere', '#4aa8ff', '#d8f1ff', 1.0, 1],
@@ -373,7 +374,7 @@ export interface StructureDef {
   shape: IconShape; c1: string; c2: string;
   work?: Job[]; radius?: number; height?: number; station?: StationType; cycle?: number; inputs?: Cost[]; outputs?: { item: string; count: number }[];
 }
-export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Automation' | 'Defense';
+export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Automation' | 'Mining' | 'Defense';
 
 const sdef = (type: string, name: string, cat: BuildCategory, cost: Cost[], shape: IconShape, c1: string, c2: string, desc: string, extra: Partial<StructureDef> = {}): StructureDef => ({ type, name, cat, cost, shape, c1, c2, desc, ...extra });
 
@@ -397,7 +398,16 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('logging_station', 'Logging Station', 'Automation', [W(8), { item: 'stone', count: 4 }], 'log', '#8a5a32', '#6b9d3f', 'Pals with Lumbering chop logs into base storage.', { work: ['lumbering'], cycle: 7 }),
   sdef('generator', 'Pal Generator', 'Automation', [{ item: 'copper_ingot', count: 6 }, { item: 'iron_ingot', count: 2 }, W(4)], 'bolt', '#f0c63f', '#67d9ff', 'Electric Pals generate power, boosting nearby production.', { work: ['generating'], cycle: 8 }),
   sdef('cooler', 'Preservation Cooler', 'Automation', [{ item: 'iron_ingot', count: 3 }, { item: 'ice_shard', count: 2 }, W(4)], 'drop', '#79d9f2', '#e4fbff', 'Ice Pals keep food fresh and gather ice shards.', { work: ['cooling'], cycle: 12 }),
-  sdef('warehouse', 'Warehouse', 'Automation', [W(10), { item: 'planks', count: 8 }, { item: 'stone', count: 6 }], 'chest', '#b9884f', '#dfb16b', 'Increases base storage and lets Handiwork Pals boost efficiency.', { work: ['handiwork', 'transporting'] }),
+  sdef('warehouse', 'Warehouse', 'Automation', [W(10), { item: 'planks', count: 8 }, { item: 'stone', count: 6 }], 'chest', '#b9884f', '#dfb16b', 'Increases base storage and lets Handiwork Pals boost efficiency. Adds +40 storage to every mine in the base.', { work: ['handiwork', 'transporting'] }),
+  sdef('wood_logging_camp', 'Wood Logging Camp', 'Mining', [W(12), { item: 'stone', count: 6 }, { item: 'planks', count: 4 }], 'log', '#8a5a32', '#6b9d3f', 'Surface logging camp. Pals harvest timber and deliver wood to base storage. Build inside Palbox territory, preferably near trees. Earth and Handiwork Pals speed it up.', { work: ['lumbering', 'handiwork'], cycle: 6 }),
+  sdef('stone_quarry', 'Stone Quarry', 'Mining', [W(10), { item: 'stone', count: 14 }, { item: 'copper_ingot', count: 2 }], 'rock', '#8b9199', '#d9b382', 'Surface quarry. Pals extract stone, gravel and limestone without a deposit. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 7 }),
+  sdef('coal_mine', 'Coal Mine', 'Mining', [W(10), { item: 'stone', count: 12 }, { item: 'planks', count: 8 }], 'rock', '#2c2f36', '#ffb347', 'Mine shaft that needs a coal deposit within 7 blocks. Earth Pals extract coal for furnaces and smelting. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 8 }),
+  sdef('copper_mine', 'Copper Mine', 'Mining', [W(10), { item: 'stone', count: 12 }, { item: 'planks', count: 8 }, { item: 'copper_ingot', count: 2 }], 'pickaxe', '#8b5a3c', '#ff9a5a', 'Mine shaft that needs a copper deposit within 7 blocks. Produces copper ore. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 8 }),
+  sdef('iron_mine', 'Iron Mine', 'Mining', [W(8), { item: 'stone_bricks', count: 12 }, { item: 'planks', count: 10 }, { item: 'copper_ingot', count: 4 }], 'pickaxe', '#5f6d7a', '#ffd8ae', 'Reinforced mine shaft that needs an iron deposit within 7 blocks. Produces iron ore. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 9 }),
+  sdef('silver_mine', 'Silver Mine', 'Mining', [W(8), { item: 'stone_bricks', count: 16 }, { item: 'iron_ingot', count: 4 }, { item: 'planks', count: 10 }], 'pickaxe', '#788797', '#f1f6ff', 'Deep mine shaft that needs a silver deposit within 7 blocks. Produces silver ore. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 10 }),
+  sdef('gold_mine', 'Gold Mine', 'Mining', [W(8), { item: 'stone_bricks', count: 18 }, { item: 'iron_ingot', count: 6 }, { item: 'silver_ingot', count: 2 }], 'pickaxe', '#8a6a2f', '#ffe45c', 'Gold mine that needs a gold deposit within 7 blocks. Produces gold ore for coins and advanced crafting. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 11 }),
+  sdef('crystal_mine', 'Crystal Mine', 'Mining', [W(8), { item: 'stone_bricks', count: 16 }, { item: 'iron_ingot', count: 6 }, { item: 'amethyst', count: 2 }], 'crystal', '#6f4dff', '#b9f6ff', 'Crystal mine that needs a crystal deposit within 7 blocks. Produces ancient crystals and elemental shards. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 12 }),
+  sdef('rare_mineral_mine', 'Rare Mineral Mine', 'Mining', [W(10), { item: 'steel_ingot', count: 6 }, { item: 'gold_ingot', count: 3 }, { item: 'stone_bricks', count: 20 }, { item: 'pal_essence', count: 1 }], 'gem', '#35d7e8', '#c8fbff', 'Late-game mine that needs a rare mineral deposit within 7 blocks. Produces diamonds, emeralds, rubies, sapphires and platinum ore. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 14 }),
   sdef('healing_station', 'Pal Healing Station', 'Pal', [{ item: 'stone', count: 6 }, { item: 'healing_herb', count: 4 }, { item: 'pal_essence', count: 1 }], 'potion', '#7ff0c3', '#e7fff5', 'Slowly heals deployed base Pals when they rest nearby.', {}),
   sdef('breeding_facility', 'Breeding Facility', 'Pal', [W(8), { item: 'planks', count: 8 }, { item: 'fiber', count: 6 }, { item: 'cloth', count: 4 }], 'egg', '#e7c59a', '#f5a4c4', 'Pair two stored Pals to produce an egg.', {}),
   sdef('incubator', 'Incubator', 'Pal', [{ item: 'glass', count: 4 }, { item: 'iron_ingot', count: 2 }, { item: 'planks', count: 4 }], 'incubator', '#8adcf0', '#fff0b3', 'Hatches eggs into new Pals with inherited traits.', {}),
@@ -410,7 +420,7 @@ export const STRUCTURE_LIST: StructureDef[] = [
 ];
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
-export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Automation', 'Defense'];
+export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Automation', 'Mining', 'Defense'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
   ['planks', B.PLANKS, 'Wood', 'Simple wooden planks for shelters and floors.', 'cube', '#b9884f', '#d9aa6a'],
   ['oak_log', B.OAK_LOG, 'Wood', 'A sturdy oak log block.', 'log', '#8a5a32', '#6b9d3f'], ['pine_log', B.PINE_LOG, 'Wood', 'A pine log block.', 'log', '#6e4a32', '#2f6b44'],
@@ -513,16 +523,16 @@ export const JOB_NAMES: Record<string, string> = {
 };
 
 export const DAY_LENGTH = 420; // real seconds per in-game day
-export const WORLD_SIZE = 256;
+export const WORLD_SIZE = 512;
 export const CHUNK_SIZE = 16;
 export const WORLD_HEIGHT = 256;
 export const SEA_LEVEL = 200;
 export const BEDROCK_Y = 1;
 export const SAVE_KEY = 'palbound_wildlands_save_v1';
 export const QUALITY_SETTINGS: Record<Quality, { radius: number; pixelRatio: number; shadows: boolean; shadowSize: number; wildPals: number; mobs: number; grass: number }> = {
-  low: { radius: 3, pixelRatio: 1, shadows: false, shadowSize: 512, wildPals: 7, mobs: 10, grass: 450 },
-  medium: { radius: 4, pixelRatio: 1.35, shadows: true, shadowSize: 1024, wildPals: 11, mobs: 16, grass: 800 },
-  high: { radius: 5, pixelRatio: 2, shadows: true, shadowSize: 2048, wildPals: 16, mobs: 24, grass: 1300 },
+  low: { radius: 4, pixelRatio: 1, shadows: false, shadowSize: 512, wildPals: 9, mobs: 10, grass: 450 },
+  medium: { radius: 5, pixelRatio: 1.35, shadows: true, shadowSize: 1024, wildPals: 13, mobs: 16, grass: 800 },
+  high: { radius: 6, pixelRatio: 2, shadows: true, shadowSize: 2048, wildPals: 18, mobs: 24, grass: 1300 },
 };
 
 export const OBJECTIVES: { title: string; hint: string }[] = [

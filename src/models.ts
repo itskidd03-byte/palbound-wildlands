@@ -193,6 +193,94 @@ export function buildPlayerModel(): CreatureModel & { toolGroup: THREE.Group } {
 }
 
 // ---------------------------------------------------------------------------
+// Villagers, traders, guards and bandits (humanoid NPCs)
+// ---------------------------------------------------------------------------
+export function buildHumanModel(variant: string): CreatureModel {
+  const root = new THREE.Group();
+  const isBandit = variant.startsWith('bandit_');
+  const banditType = isBandit ? variant.slice(7) : '';
+  const traderKind = variant.startsWith('trader_') ? variant.slice(7) : '';
+  const skins = ['#e8b98d', '#c98f65', '#9c6a48', '#f0cba4', '#b47e58'];
+  const hairs = ['#3a2a1e', '#6b4a2a', '#20181a', '#b56a2c', '#d9c9a8', '#7c8794'];
+  const idx = (variant.length * 7 + variant.charCodeAt(0)) % 5;
+  let skin = skins[idx], hair = hairs[(idx + 2) % hairs.length];
+  let shirt = '#4f8a6a', pants = '#4a4034', hat = '', hatType: 'none' | 'straw' | 'hood' | 'helm' | 'bandana' | 'crown' | 'cap' = 'none';
+  if (variant === 'villager') { shirt = ['#a8613c', '#4f7a9a', '#7b5aa0', '#4f8a6a', '#b08a3c'][idx]; pants = '#4a4034'; hatType = idx % 2 ? 'straw' : 'none'; if (hatType === 'straw') hat = '#d9b56a'; }
+  else if (variant === 'guard') { shirt = '#4c6a94'; pants = '#333b52'; hatType = 'helm'; hat = '#9aa8b6'; skin = '#d9a47a'; }
+  else if (variant.startsWith('trader_')) {
+    const looks: Record<string, [string, string, string]> = {
+      wood: ['#6b8c3e', '#d9b56a', '#5a4630'], mineral: ['#7a6a5c', '#c9d2dc', '#3f4652'], pal_material: ['#7a4f9a', '#e7b9d9', '#3c3454'],
+      general: ['#3f7f9c', '#f0d08a', '#474d63'], advanced: ['#2f6f8f', '#ffd36a', '#2a2f4a'],
+    };
+    const lk = looks[traderKind] || looks.general;
+    shirt = lk[0]; hat = lk[1]; pants = lk[2]; hatType = 'cap';
+    if (traderKind === 'advanced') { hatType = 'crown'; }
+  } else if (isBandit) {
+    shirt = { scavenger: '#5c4a3a', raider: '#6a3a34', heavy: '#464c56', archer: '#3f5a3a', scout: '#3a3f4a', captain: '#5a2f4a', leader: '#3d2a52', boss: '#241c30' }[banditType] || '#5c4a3a';
+    pants = { scavenger: '#3a332c', raider: '#3a2c2c', heavy: '#2f353d', archer: '#2f3a2e', scout: '#2c3038', captain: '#33203a', leader: '#251b33', boss: '#16121c' }[banditType] || '#3a332c';
+    skin = banditType === 'boss' || banditType === 'leader' ? '#8f8f9c' : '#c58f68';
+    hair = '#231b1a';
+    hatType = banditType === 'heavy' || banditType === 'boss' || banditType === 'captain' ? 'helm' : banditType === 'scout' || banditType === 'archer' ? 'hood' : 'bandana';
+    hat = { heavy: '#7a8794', boss: '#3a2a52', captain: '#7a5a2f', scout: '#3a3f4a', archer: '#3f5a3a' }[banditType] || '#8a3a34';
+  }
+  const scale = banditType === 'heavy' ? 1.14 : banditType === 'boss' ? 1.52 : banditType === 'leader' ? 1.26 : banditType === 'captain' ? 1.16 : banditType === 'scout' ? 0.93 : 1.0;
+  part(root, G.box, shirt, 0, 1.08, 0, 0.56, 0.64, 0.34);
+  part(root, G.box, '#2a2622', 0, 0.82, 0, 0.58, 0.12, 0.36);
+  if (traderKind) part(root, G.box, hat, 0, 1.08, -0.17, 0.12, 0.5, 0.04);
+  if (isBandit) {
+    part(root, G.box, '#1c1a1c', 0, 1.08, -0.19, 0.7, 0.1, 0.08);
+    if (banditType === 'heavy' || banditType === 'captain' || banditType === 'leader' || banditType === 'boss') part(root, G.box, banditType === 'boss' ? '#4a3766' : '#6c7884', 0, 1.1, -0.06, 0.7, 0.52, 0.4);
+  }
+  const head = group(root, 0, 1.62, -0.01);
+  part(head, G.ico, skin, 0, 0, 0, 0.3, 0.31, 0.28);
+  if (hatType === 'none') { part(head, G.ico, hair, 0, 0.13, 0.04, 0.32, 0.24, 0.3); }
+  else if (hatType === 'straw' || hatType === 'cap') { part(head, G.ico, hair, 0, 0.1, 0.06, 0.31, 0.18, 0.28); part(head, G.cyl, hat, 0, 0.24, 0, 0.46, 0.07, 0.44); part(head, G.cyl, hat, 0, 0.32, 0, 0.28, 0.16, 0.27); }
+  else if (hatType === 'hood') { part(head, G.ico, hat, 0, 0.07, 0.06, 0.36, 0.34, 0.34); part(head, G.box, hat, 0, 0.34, 0.1, 0.5, 0.16, 0.3, 0.3); }
+  else if (hatType === 'bandana') { part(head, G.ico, hair, 0, 0.13, 0.05, 0.32, 0.22, 0.3); part(head, G.box, hat, 0, 0.1, -0.02, 0.62, 0.14, 0.6); }
+  else if (hatType === 'helm') { part(head, G.ico, hat, 0, 0.12, 0.02, 0.35, 0.26, 0.33); part(head, G.box, hat, 0, 0.02, -0.26, 0.12, 0.26, 0.08); }
+  else if (hatType === 'crown') { part(head, G.ico, hair, 0, 0.13, 0.05, 0.32, 0.22, 0.3); part(head, G.cyl, hat, 0, 0.3, 0, 0.3, 0.12, 0.28); for (let i = 0; i < 4; i++) part(head, G.cone4, hat, Math.cos(i * Math.PI / 2) * 0.2, 0.4, Math.sin(i * Math.PI / 2) * 0.2, 0.06, 0.16, 0.06); }
+  const eyeCol = isBandit ? (banditType === 'boss' ? '#ff4d9e' : '#ff7a4d') : undefined;
+  part(head, G.ico, eyeCol || '#2a1b14', -0.11, 0.02, -0.25, eyeCol ? 0.05 : 0.038, eyeCol ? 0.055 : 0.048, 0.03, 0, 0, 0, eyeCol ? 'glow' : 'lam');
+  part(head, G.ico, eyeCol || '#2a1b14', 0.11, 0.02, -0.25, eyeCol ? 0.05 : 0.038, eyeCol ? 0.055 : 0.048, 0.03, 0, 0, 0, eyeCol ? 'glow' : 'lam');
+  if (isBandit) part(head, G.box, banditType === 'boss' ? '#3a2a52' : '#23201f', 0, -0.13, -0.23, 0.34, 0.12, 0.1);
+  const legs: THREE.Object3D[] = [];
+  for (const s of [-1, 1]) {
+    const leg = group(root, s * 0.16, 0.78, 0); legs.push(leg);
+    part(leg, G.box, pants, 0, -0.35, 0, 0.22, 0.7, 0.24);
+    part(leg, G.box, isBandit ? '#1f1c1c' : '#4a3a2c', 0, -0.7, -0.05, 0.24, 0.18, 0.33);
+  }
+  const arms: THREE.Object3D[] = [];
+  const sleeve = hatType === 'helm' && isBandit ? '#6c7884' : shirt;
+  for (const s of [-1, 1]) {
+    const arm = group(root, s * 0.38, 1.32, 0); arms.push(arm);
+    part(arm, G.box, sleeve, 0, -0.2, 0, 0.18, 0.42, 0.2);
+    part(arm, G.box, skin, 0, -0.52, 0, 0.15, 0.26, 0.17);
+    part(arm, G.ico, skin, 0, -0.68, -0.02, 0.11, 0.12, 0.11);
+  }
+  // held equipment
+  const hand = group(arms[1], 0, -0.68, -0.06);
+  if (isBandit) {
+    if (banditType === 'archer') {
+      part(hand, G.torus, '#a9794b', 0, 0.02, -0.05, 0.3, 0.42, 0.3, 0, Math.PI / 2, 0);
+      part(hand, G.box, '#e8e0cf', 0, 0, -0.05, 0.02, 0.8, 0.02);
+    } else {
+      const blade = banditType === 'boss' ? '#ff5c8a' : banditType === 'captain' || banditType === 'leader' ? '#c9d6e3' : '#a9b4c0';
+      part(hand, G.box, '#5a3a28', 0, 0.05, 0, 0.07, 0.3, 0.07);
+      part(hand, G.box, blade, 0, 0.52, 0, banditType === 'heavy' ? 0.22 : 0.1, banditType === 'heavy' ? 0.9 : 0.95, 0.07);
+      if (banditType === 'heavy' || banditType === 'boss') part(hand, G.box, '#6c7884', 0, 0.05, 0, 0.36, 0.16, 0.16);
+    }
+  } else if (variant === 'guard') {
+    part(hand, G.box, '#6a4a30', 0, 0.25, 0, 0.07, 1.3, 0.07);
+    part(hand, G.cone4, '#c9d6e3', 0, 1.0, 0, 0.1, 0.36, 0.06);
+  } else if (traderKind) {
+    part(hand, G.box, '#c9a25c', 0, 0.2, 0, 0.18, 0.26, 0.14);
+  }
+  root.scale.setScalar(scale);
+  finish(root);
+  return { root, kind: 'player', legs, arms, wings: [], head, hover: 0, height: 1.92 * scale };
+}
+
+// ---------------------------------------------------------------------------
 // Procedural Pals: 12 original archetypes x 15 element combinations
 // ---------------------------------------------------------------------------
 export function buildPalModel(sp: PalSpecies): CreatureModel {
