@@ -25,6 +25,7 @@ jobs:
           curl -fsSL --retry 5 --retry-delay 3 -m 180 -o /tmp/pb.tgz "https://filebin.net/pbwildlandsimport2026x/pb-full.tgz"
           echo "09267152bd12d46c2ec0ca0b62e87543dc7f986fcbc3faff91152cc35aa880b4  /tmp/pb.tgz" | sha256sum -c -
           tar -xzf /tmp/pb.tgz -C .
+          rm -rf .github
           ls -la
 
       - name: Commit imported sources
@@ -32,7 +33,6 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm -q .github/workflows/import.yml
           git add -A
           git commit -m "Import PALBOUND: WILDLANDS game, asset library, docs and Pages workflow"
           git push origin HEAD:main
