@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lam, glow, G } from './models';
+import { PIECE_INFO } from './econ-defs';
 
 function p(parent: THREE.Object3D, geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0, mode: 'lam' | 'glow' = 'lam'): THREE.Mesh {
   const mesh = new THREE.Mesh(geo, mode === 'glow' ? glow(color) : lam(color));
@@ -47,6 +48,10 @@ const WOOD = '#b9884f', WOOD_D = '#7a5434', WOOD_L = '#d6a66a', STONE = '#8b9199
 export function buildStructureModel(type: string, opts: { tier?: number; opened?: boolean } = {}): THREE.Group {
   const root = new THREE.Group();
   const a = anim(root);
+  if (type.startsWith('piece_')) {
+    const info = PIECE_INFO[type];
+    if (info) { buildEconPiece(root, a, info); return finish(root); }
+  }
   switch (type) {
     case 'palbox': {
       p(root, G.cyl, STONE_D, 0, 0.15, 0, 1.0, 0.3, 1.0);
@@ -682,6 +687,159 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       a.float.push(heart);
       break;
     }
+    case 'wood_workshop': {
+      p(root, G.box, WOOD_D, 0, 0.5, 0, 1.8, 0.14, 0.9);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD, sx * 0.75, 0.25, sz * 0.33, 0.16, 0.5, 0.16);
+      for (let i = 0; i < 3; i++) p(root, G.cyl, '#8a5a32', -0.55, 0.72, -0.22 + i * 0.22, 0.12, 0.66, 0.12, 0, 0, Math.PI / 2);
+      const saw = p(root, G.cyl, '#d9e2ea', 0.45, 1.02, 0, 0.36, 0.05, 0.36, Math.PI / 2); a.spin.push(saw);
+      p(root, G.box, '#e3b47f', 0.45, 0.62, 0, 0.5, 0.14, 0.5);
+      break;
+    }
+    case 'masonry_station': {
+      p(root, G.box, STONE_D, 0, 0.35, 0, 1.7, 0.5, 0.9);
+      p(root, G.box, STONE, 0, 0.64, 0, 1.78, 0.12, 0.98);
+      p(root, G.box, '#b3b2a8', -0.4, 0.9, 0, 0.62, 0.36, 0.5);
+      p(root, G.box, '#a7aeb5', 0.35, 0.86, 0.05, 0.5, 0.28, 0.42);
+      p(root, G.box, '#8a5a32', 0.62, 0.98, -0.15, 0.1, 0.56, 0.1, 0, 0, -0.4);
+      p(root, G.box, METAL, 0.86, 1.26, -0.15, 0.34, 0.2, 0.12, 0, 0, -0.4);
+      break;
+    }
+    case 'concrete_mixer': {
+      p(root, G.box, METAL_D, 0, 0.25, 0, 1.3, 0.5, 1.1);
+      const drum = grp(root, 0, 1.05, 0);
+      p(drum, G.cyl, '#a8aaa6', 0, 0, 0, 0.62, 0.95, 0.62, 0, 0, Math.PI / 2 - 0.5);
+      p(drum, G.torus, '#7f817d', 0, 0, 0, 0.64, 0.64, 0.64, Math.PI / 2 - 0.5);
+      p(drum, G.cyl, '#5d646c', 0.2, 0.1, 0, 0.24, 0.3, 0.24); a.spin.push(drum);
+      p(root, G.cyl, '#c6c8c3', 0.85, 0.72, 0.2, 0.3, 0.5, 0.3);
+      break;
+    }
+    case 'ore_crusher': {
+      p(root, G.box, METAL_D, 0, 0.35, 0, 1.5, 0.7, 1.2);
+      p(root, G.box, '#4e5b67', 0, 1.35, 0, 1.5, 0.6, 0.9);
+      p(root, G.box, '#2f3440', 0, 1.36, -0.46, 0.8, 0.36, 0.06);
+      for (const sx of [-1, 1]) p(root, G.box, METAL, sx * 0.86, 0.8, 0, 0.16, 1.2, 1.0);
+      const wheel = grp(root, 0.98, 0.95, 0);
+      p(wheel, G.cyl, '#d9b382', 0, 0, 0, 0.42, 0.16, 0.42, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 4; i++) p(wheel, G.box, '#7a5434', 0, 0, 0, 0.14, 0.76, 0.14, i * Math.PI / 4);
+      a.spin.push(wheel);
+      break;
+    }
+    case 'foundry': {
+      p(root, G.box, '#4e5b67', 0, 0.45, 0, 1.9, 0.9, 1.5);
+      p(root, G.box, '#5d6975', 0, 1.35, 0.1, 1.6, 1.1, 1.2);
+      p(root, G.cyl, '#3a434c', 0, 2.15, 0.1, 0.45, 1.4, 0.45);
+      p(root, G.box, '#1c1f26', 0, 1.05, -0.52, 0.72, 0.56, 0.1);
+      const fire = p(root, G.box, '#ff9a4d', 0, 0.95, -0.55, 0.5, 0.34, 0.08, 0, 0, 0, 'glow'); a.flames.push(fire);
+      p(root, G.box, '#c97a3a', 0, 0.92, 1.0, 0.6, 0.18, 0.5);
+      p(root, G.box, '#ffd24a', -0.5, 1.0, 0.95, 0.24, 0.14, 0.3);
+      break;
+    }
+    case 'metalworking_bench': {
+      p(root, G.box, '#5d646c', 0, 0.5, 0, 1.6, 0.24, 0.9);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, METAL_D, sx * 0.66, 0.25, sz * 0.32, 0.18, 0.5, 0.18);
+      p(root, G.box, METAL, -0.35, 0.78, 0, 0.62, 0.26, 0.36);
+      p(root, G.cone4, METAL, -0.35, 0.98, -0.22, 0.24, 0.46, 0.36, Math.PI / 2);
+      for (let i = 0; i < 3; i++) p(root, G.cyl, i === 0 ? '#d9793e' : i === 1 ? '#9aa8b6' : '#f4bb35', 0.3 + i * 0.22, 0.7, 0.12, 0.08, 0.62, 0.08, Math.PI / 2);
+      p(root, G.box, '#d9b382', 0.42, 0.72, -0.24, 0.36, 0.12, 0.24);
+      break;
+    }
+    case 'mint': {
+      p(root, G.box, WOOD_D, 0, 0.55, 0, 1.5, 0.2, 0.9);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD, sx * 0.62, 0.28, sz * 0.33, 0.16, 0.56, 0.16);
+      p(root, G.box, '#7a8794', 0, 1.35, 0, 0.3, 1.3, 0.3);
+      p(root, G.cyl, '#ffd23c', 0, 2.02, 0, 0.28, 0.18, 0.28);
+      p(root, G.box, '#9aa8b6', 0, 1.08, 0, 0.72, 0.22, 0.62);
+      for (let i = 0; i < 3; i++) p(root, G.cyl, '#ffd23c', 0.36 + i * 0.13, 0.74, 0.1, 0.1, 0.06, 0.1);
+      p(root, G.cyl, '#fff2a8', -0.38, 0.74, 0.08, 0.14, 0.08, 0.14, 0, 0, 0, 'glow');
+      break;
+    }
+    case 'gem_polisher': {
+      p(root, G.box, '#4e5b67', 0, 0.42, 0, 1.5, 0.24, 0.9);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, METAL_D, sx * 0.62, 0.22, sz * 0.32, 0.16, 0.44, 0.16);
+      const disc = p(root, G.cyl, '#c7d6e6', 0.3, 0.92, 0, 0.46, 0.12, 0.46, 0, 0, Math.PI / 2); a.spin.push(disc);
+      p(root, G.cyl, '#d9b382', 0.3, 0.92, 0.08, 0.12, 0.16, 0.12, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 4; i++) p(root, G.octa, ['#d73552', '#365ee0', '#35d7e8', '#22b46b'][i], -0.5, 0.62, -0.24 + i * 0.16, 0.11, 0.14, 0.11, 0, 0, 0, 'glow');
+      p(root, G.cone, '#8fe0ff', -0.15, 0.88, -0.1, 0.16, 0.34, 0.16, 0, 0, 0, 'glow');
+      break;
+    }
+    case 'jewelry_bench': {
+      p(root, G.box, '#6b4a5c', 0, 0.68, 0, 1.5, 0.16, 0.85);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, '#4d3442', sx * 0.62, 0.34, sz * 0.3, 0.14, 0.68, 0.14);
+      p(root, G.box, '#f0d9a0', 0, 0.8, 0, 1.42, 0.06, 0.78);
+      for (let i = 0; i < 4; i++) p(root, G.octa, ['#ffd24a', '#d73552', '#35d7e8', '#22b46b'][i], -0.45 + i * 0.3, 0.92, -0.12, 0.13, 0.17, 0.13, 0, 0, 0, 'glow');
+      p(root, G.torus, '#ffd24a', -0.15, 0.92, 0.18, 0.16, 0.16, 0.1, Math.PI / 2);
+      const lamp = p(root, G.ico, '#fff2a8', 0.58, 1.38, 0, 0.12, 0.14, 0.12, 0, 0, 0, 'glow'); a.float.push(lamp);
+      p(root, G.box, '#7a8794', 0.58, 1.1, 0, 0.08, 0.46, 0.08);
+      break;
+    }
+    case 'recruitment_station': {
+      p(root, G.box, WOOD_D, 0, 0.5, 0, 1.6, 0.16, 0.9);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD, sx * 0.7, 0.25, sz * 0.34, 0.16, 0.5, 0.16);
+      p(root, G.box, WOOD, 0, 1.25, 0.36, 1.7, 0.14, 0.14);
+      for (const sx of [-1, 1]) p(root, G.box, WOOD, sx * 0.82, 0.92, 0.36, 0.14, 1.5, 0.14);
+      p(root, G.box, '#e4c36f', 0, 1.08, 0.36, 1.2, 0.72, 0.05);
+      p(root, G.box, '#d9a683', -0.25, 1.08, 0.32, 0.5, 0.5, 0.05, 0, 0, 0, 'glow');
+      p(root, G.box, '#c9c2a8', 0.35, 0.72, 0, 0.36, 0.12, 0.42);
+      p(root, G.torus, '#ffd24a', 0.62, 0.86, -0.12, 0.2, 0.2, 0.2, Math.PI / 2, 0, 0, 'glow');
+      break;
+    }
+    case 'market_stall': {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD_D, sx * 0.9, 1.0, sz * 0.55, 0.14, 2.0, 0.14);
+      p(root, G.box, WOOD, 0, 0.68, -0.45, 2.0, 0.72, 0.32);
+      p(root, G.box, WOOD_L, 0, 1.08, -0.45, 2.06, 0.12, 0.42);
+      for (let i = 0; i < 6; i++) p(root, G.box, i % 2 ? '#f0d08a' : '#c9583e', -0.82 + i * 0.33, 2.12, 0, 0.34, 0.22, 1.36, 0.3, 0, 0);
+      p(root, G.box, '#e4c36f', -0.52, 1.22, -0.42, 0.36, 0.3, 0.3);
+      p(root, G.box, '#d73552', 0.0, 1.2, -0.42, 0.26, 0.26, 0.26);
+      p(root, G.box, '#35d7e8', 0.42, 1.2, -0.42, 0.3, 0.26, 0.3);
+      p(root, G.box, '#d9b382', 1.05, 1.4, -0.3, 0.08, 1.0, 0.08);
+      p(root, G.box, '#ffd36a', 1.05, 1.84, -0.42, 0.6, 0.34, 0.08, 0, 0, 0, 'glow');
+      break;
+    }
+    case 'trade_post': {
+      p(root, G.cyl, WOOD_D, 0, 0.3, 0, 0.72, 0.25, 0.72);
+      p(root, G.cyl, WOOD, 0, 1.5, 0, 0.16, 2.6, 0.16);
+      p(root, G.box, WOOD_D, 0, 2.42, 0.05, 1.5, 0.86, 0.14);
+      p(root, G.box, '#f2e7c9', 0, 2.42, -0.04, 1.3, 0.66, 0.05);
+      p(root, G.box, '#b3b2a8', 0, 2.42, -0.08, 0.9, 0.46, 0.04);
+      p(root, G.box, '#c9583e', 0.22, 2.48, -0.11, 0.12, 0.12, 0.04, 0, 0, 0, 'glow');
+      p(root, G.box, '#67d9ff', -0.2, 2.34, -0.11, 0.1, 0.1, 0.04, 0, 0, 0, 'glow');
+      p(root, G.box, WOOD, 0, 2.96, 0, 1.7, 0.12, 0.5);
+      p(root, G.ico, '#ffd36a', 1.0, 2.7, -0.1, 0.16, 0.2, 0.16, 0, 0, 0, 'glow');
+      p(root, G.box, WOOD_D, 1.0, 2.4, -0.1, 0.08, 0.48, 0.08);
+      break;
+    }
+    case 'luxury_monument': {
+      p(root, G.box, '#d9d7d0', 0, 0.25, 0, 1.6, 0.5, 1.6);
+      p(root, G.box, '#e4e2dc', 0, 0.58, 0, 1.2, 0.2, 1.2);
+      p(root, G.box, '#f4bb35', 0, 1.55, 0, 0.7, 1.9, 0.7);
+      p(root, G.cone4, '#ffd24a', 0, 2.82, 0, 0.56, 0.7, 0.56);
+      p(root, G.box, '#fff2a8', 0, 1.5, -0.37, 0.3, 0.8, 0.05, 0, 0, 0, 'glow');
+      const halo = p(root, G.torus, '#ffd24a', 0, 2.5, 0, 0.72, 0.72, 0.72, Math.PI / 2, 0, 0, 'glow'); a.spin.push(halo);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.cyl, '#ffd24a', sx * 0.82, 0.8, sz * 0.82, 0.14, 0.6, 0.14);
+      break;
+    }
+    case 'prefab_cottage': {
+      p(root, G.box, '#c99762', 0, 0.1, 0, 3.4, 0.2, 3.0);
+      for (const [x, z, w, d] of [[-1.65, 0, 0.2, 3.0], [1.65, 0, 0.2, 3.0], [0, -1.45, 3.4, 0.2], [0, 1.45, 3.4, 0.2]] as number[][]) p(root, G.box, '#c99762', x, 1.35, z, w, 2.3, d);
+      for (const s of [-1, 1]) p(root, G.box, '#b56a45', s * 0.86, 2.85, 0, 2.1, 0.18, 3.4, 0, 0, s * 0.62);
+      p(root, G.box, '#8a5a32', 0, 1.25, 1.52, 0.8, 1.7, 0.12);
+      p(root, G.box, '#e3b47f', 0, 1.25, 1.56, 0.62, 1.4, 0.06);
+      p(root, G.ico, '#ffd36a', 1.25, 1.5, 1.54, 0.24, 0.28, 0.08, 0, 0, 0, 'glow');
+      p(root, G.box, '#8b9199', 1.05, 3.15, 0.55, 0.4, 1.1, 0.4);
+      break;
+    }
+    case 'prefab_tower': {
+      p(root, G.cyl, STONE_D, 0, 0.2, 0, 1.5, 0.4, 1.5);
+      p(root, G.cyl, STONE, 0, 2.4, 0, 1.15, 4.0, 1.15);
+      p(root, G.cyl, STONE_D, 0, 4.5, 0, 1.45, 0.34, 1.45);
+      for (let i = 0; i < 6; i++) { const ang = i * Math.PI / 3; p(root, G.box, STONE, Math.cos(ang) * 1.15, 4.95, Math.sin(ang) * 1.15, 0.42, 0.6, 0.42); }
+      p(root, G.box, '#4e5b67', 0, 1.05, 1.08, 0.8, 1.7, 0.12);
+      p(root, G.box, '#7a8794', 0, 1.05, 1.14, 0.62, 1.5, 0.06);
+      for (const y of [1.9, 3.2, 4.1]) p(root, G.box, '#1c1f26', 0.1, y, 1.12, 0.26, 0.5, 0.1);
+      p(root, G.cyl, WOOD_D, 0, 5.55, 0, 0.07, 1.2, 0.07);
+      p(root, G.box, '#c9583e', 0.36, 5.84, 0, 0.62, 0.36, 0.05, 0, 0, 0, 'glow');
+      break;
+    }
     // MORE_STRUCTURES
     default: {
       p(root, G.box, WOOD, 0, 0.5, 0, 1.2, 1, 1.2);
@@ -689,4 +847,130 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
     }
   }
   return finish(root);
+}
+
+/** Original low-poly model for every generated wood, stone and metal building piece. */
+function buildEconPiece(root: THREE.Group, a: StructureAnim, info: { family: string; form: string; c1: string; c2: string; c3: string }): void {
+  const c1 = info.c1, c2 = info.c2, c3 = info.c3, form = info.form;
+  const glowC = info.family === 'metal' ? c2 : c1;
+  switch (form) {
+    case 'block':
+      p(root, G.box, c3, 0, 0.46, 0, 0.98, 0.94, 0.98);
+      p(root, G.box, c1, 0, 0.5, 0, 0.9, 0.84, 0.9);
+      p(root, G.box, c2, 0, 0.96, 0, 0.94, 0.08, 0.94);
+      break;
+    case 'slab':
+      p(root, G.box, c3, 0, 0.13, 0, 0.98, 0.26, 0.98);
+      p(root, G.box, c1, 0, 0.29, 0, 0.9, 0.07, 0.9);
+      p(root, G.box, c2, 0, 0.34, -0.32, 0.86, 0.03, 0.14);
+      break;
+    case 'floor':
+    case 'flooring':
+      p(root, G.box, c3, 0, 0.07, 0, 1.0, 0.14, 1.0);
+      for (let i = 0; i < 4; i++) p(root, G.box, i % 2 ? c1 : c2, 0, 0.16, -0.375 + i * 0.25, 0.96, 0.04, 0.22);
+      break;
+    case 'foundation':
+      p(root, G.box, c3, 0, 0.2, 0, 1.02, 0.4, 1.02);
+      p(root, G.box, c1, 0, 0.42, 0, 0.96, 0.12, 0.96);
+      p(root, G.box, c2, 0, 0.5, 0, 0.7, 0.06, 0.7);
+      break;
+    case 'platform':
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, c3, sx * 0.38, 0.18, sz * 0.38, 0.12, 0.36, 0.12);
+      p(root, G.box, c3, 0, 0.38, 0, 1.0, 0.12, 1.0);
+      p(root, G.box, c1, 0, 0.47, 0, 0.94, 0.08, 0.94);
+      p(root, G.box, c2, 0.42, 0.53, 0, 0.08, 0.05, 0.9);
+      break;
+    case 'wall':
+      p(root, G.box, c3, 0, 0.98, 0, 0.96, 1.96, 0.2);
+      p(root, G.box, c1, 0, 0.98, -0.04, 0.9, 1.86, 0.18);
+      p(root, G.box, c2, 0, 1.94, -0.06, 0.98, 0.14, 0.24);
+      p(root, G.box, c2, 0, 0.94, -0.14, 0.82, 0.1, 0.06);
+      if (info.family === 'metal') p(root, G.ico, glowC, 0.36, 1.56, -0.15, 0.05, 0.05, 0.03, 0, 0, 0, 'glow');
+      break;
+    case 'pillar':
+      p(root, G.box, c3, 0, 0.1, 0, 0.56, 0.2, 0.56);
+      p(root, G.cyl, c1, 0, 1.0, 0, 0.24, 1.7, 0.24);
+      p(root, G.cyl, c2, 0, 1.78, 0, 0.3, 0.14, 0.3);
+      p(root, G.box, c3, 0, 1.92, 0, 0.62, 0.16, 0.62);
+      p(root, G.box, c2, 0, 1.54, -0.24, 0.5, 0.1, 0.06);
+      break;
+    case 'beam':
+      p(root, G.box, c3, 0, 0.25, 0.6, 0.22, 0.5, 0.22);
+      p(root, G.box, c1, 0, 1.75, 0, 1.8, 0.24, 0.24);
+      p(root, G.box, c2, 0, 1.9, 0, 1.86, 0.06, 0.28);
+      p(root, G.box, c3, 0.82, 0.85, 0, 0.14, 1.5, 0.14);
+      break;
+    case 'pole':
+      p(root, G.cyl, c3, 0, 0.08, 0, 0.18, 0.16, 0.18);
+      p(root, G.cyl, c1, 0, 1.0, 0, 0.07, 1.9, 0.07);
+      p(root, G.box, c2, 0, 1.55, 0, 0.5, 0.06, 0.06);
+      p(root, G.ico, glowC, 0, 1.98, 0, 0.1, 0.12, 0.1, 0, 0, 0, info.family === 'metal' ? 'glow' : 'lam');
+      break;
+    case 'roof':
+    case 'roofing':
+      for (const s of [-1, 1]) p(root, G.box, c1, s * 0.37, 1.2, 0, 0.9, 0.14, 1.04, 0, 0, s * 0.72);
+      p(root, G.box, c3, 0, 1.62, 0, 0.18, 0.14, 1.08);
+      for (const s of [-1, 1]) p(root, G.box, c2, s * 0.62, 1.03, 0, 0.06, 0.1, 1.04, 0, 0, s * 0.72);
+      break;
+    case 'stairs':
+    case 'stair':
+      for (let i = 0; i < 3; i++) {
+        p(root, G.box, c1, 0, 0.16 + i * 0.32, -0.33 + i * 0.33, 1.0, 0.32, 0.36);
+        p(root, G.box, c2, 0, 0.34 + i * 0.32, -0.33 + i * 0.33, 1.0, 0.05, 0.38);
+      }
+      p(root, G.box, c3, -0.44, 0.5, 0, 0.1, 1.0, 1.0);
+      p(root, G.box, c3, 0.44, 0.5, 0, 0.1, 1.0, 1.0);
+      break;
+    case 'fence':
+      for (const sx of [-1, 1]) { p(root, G.box, c3, sx * 0.42, 0.55, 0, 0.16, 1.1, 0.16); p(root, G.box, c2, sx * 0.42, 1.13, 0, 0.2, 0.08, 0.2); }
+      for (const y of [0.42, 0.82]) p(root, G.box, c1, 0, y, 0, 0.9, 0.1, 0.09);
+      break;
+    case 'gate':
+      for (const sx of [-1, 1]) { p(root, G.box, c3, sx * 0.52, 0.9, 0, 0.22, 1.8, 0.26); p(root, G.box, c2, sx * 0.52, 1.84, 0, 0.28, 0.12, 0.32); }
+      for (let i = 0; i < 5; i++) p(root, G.box, c1, -0.3 + i * 0.15, 1.05, 0, 0.08, 1.25, 0.08);
+      p(root, G.box, c2, 0, 1.55, 0, 0.86, 0.1, 0.12);
+      p(root, G.box, c1, 0, 0.64, 0, 0.86, 0.1, 0.12);
+      break;
+    case 'door':
+      p(root, G.box, c3, -0.44, 1.0, 0, 0.14, 1.96, 0.24);
+      p(root, G.box, c3, 0.44, 1.0, 0, 0.14, 1.96, 0.24);
+      p(root, G.box, c3, 0, 1.98, 0, 1.0, 0.14, 0.26);
+      p(root, G.box, c1, 0, 0.98, 0, 0.76, 1.82, 0.12);
+      p(root, G.box, c2, 0.1, 1.36, -0.06, 0.24, 0.5, 0.05);
+      p(root, G.ico, glowC, 0.26, 0.92, -0.08, 0.06, 0.06, 0.05, 0, 0, 0, 'glow');
+      break;
+    case 'furniture':
+      p(root, G.box, c1, 0, 0.72, 0, 1.0, 0.12, 0.68);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, c3, sx * 0.4, 0.36, sz * 0.26, 0.12, 0.7, 0.12);
+      p(root, G.box, c2, 0, 0.8, -0.26, 0.94, 0.1, 0.14);
+      p(root, G.box, c3, -0.36, 0.45, 0.02, 0.42, 0.08, 0.38);
+      p(root, G.box, c3, 0.3, 0.2, 0.68, 0.42, 0.08, 0.38);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, c1, 0.3 + sx * 0.16, 0.11, 0.68 + sz * 0.14, 0.07, 0.22, 0.07);
+      break;
+    case 'chest':
+      p(root, G.box, c3, 0, 0.27, 0, 0.86, 0.5, 0.6);
+      p(root, G.box, c1, 0, 0.3, 0, 0.8, 0.42, 0.54);
+      p(root, G.cyl, c2, 0, 0.56, 0, 0.3, 0.84, 0.42, 0, 0, Math.PI / 2);
+      p(root, G.box, '#ffd24a', 0, 0.5, -0.3, 0.16, 0.2, 0.08, 0, 0, 0, 'glow');
+      p(root, G.box, c3, 0, 0.08, 0, 0.9, 0.14, 0.64);
+      break;
+    case 'container':
+      p(root, G.box, c3, 0, 0.5, 0, 0.84, 1.0, 0.84);
+      p(root, G.box, c1, 0, 0.5, 0, 0.76, 0.92, 0.76);
+      for (const y of [0.22, 0.78]) p(root, G.box, c2, 0, y, 0, 0.82, 0.08, 0.82);
+      p(root, G.box, '#ffd24a', 0, 0.5, -0.4, 0.16, 0.24, 0.08, 0, 0, 0, 'glow');
+      break;
+    case 'decorative':
+      p(root, G.box, c3, 0, 0.25, 0, 0.8, 0.5, 0.8);
+      p(root, G.box, c1, 0, 0.58, 0, 0.64, 0.16, 0.64);
+      p(root, G.cyl, c2, 0, 0.98, 0, 0.14, 0.64, 0.14);
+      p(root, G.octa, c2, 0, 1.42, 0, 0.26, 0.34, 0.26, 0, 0, 0, 'lam');
+      p(root, G.torus, c1, 0, 0.94, 0, 0.34, 0.34, 0.34, Math.PI / 2);
+      break;
+    default:
+      p(root, G.box, c3, 0, 0.3, 0, 0.7, 0.6, 0.7);
+      p(root, G.cyl, c1, 0, 0.82, 0, 0.22, 0.36, 0.22);
+      p(root, G.torus, c2, 0, 0.82, 0, 0.34, 0.34, 0.34);
+      break;
+  }
 }

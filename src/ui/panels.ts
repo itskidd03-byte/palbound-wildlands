@@ -1,6 +1,6 @@
 import type { UI } from './ui';
 import {
-  ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, BIOMES, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
+  ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
   BASE_LEVELS, baseLevelDef, parseCost, itemName, countLogs, QUALITY_SETTINGS, type Recipe,
   BAG_TIERS, bagTierDef, bagSlotsFor, itemRarity, RARITY_COLORS, RARITY_NAMES, repairCostFor, isLogItem, RECIPE_MAP, type ItemDef,
 } from '../data';
@@ -18,8 +18,12 @@ import { icon, palIcon } from './icons';
 import { TRADER_DEFS, traderAccepts, itemValue, mineWorkerCap, type TraderKind } from '../social';
 import { EGG_MOVES, eggMoveName, palWorkLv, palWorkMult, workXpNeed, repBuyMul, repSellMul, repInfo, marketOf, seasonOf, seasonDayOf, REP_MAX } from '../expansions';
 import { encodeSeedCode } from '../save';
-import { villageReport, codexElementStatus, ROLE_LABEL, orderOf, traderPoiId, repOf } from '../expansions-runtime';
+import { villageReport, ROLE_LABEL, orderOf, traderPoiId, repOf } from '../expansions-runtime';
 import type { PalInstance, StructureData, IconShape, Cost } from '../types';
+import { crewPanel, humanTradePanel, marketPanel, builderPanel } from './econ-panels';
+import { paldexPanel } from './paldex-panel';
+import { paldexStats } from '../paldex';
+import { wornJewelry } from '../econ-runtime';
 
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
@@ -27,12 +31,19 @@ const STATION_NAME: Record<string, string> = {
   hand: 'By Hand', workbench: 'Workbench', stone_cutter: 'Stone Cutter', furnace: 'Furnace', smelter: 'Advanced Smelter',
   anvil: 'Anvil', sawmill: 'Sawmill', cooking_station: 'Cooking Station', chemistry_station: 'Chemistry Station',
   medicine_station: 'Medicine Station', pal_gear: 'Pal Gear Workbench', assembler: 'Industrial Assembler',
+  wood_workshop: 'Wood Workshop', masonry_station: 'Masonry Station', concrete_mixer: 'Concrete Mixer', ore_crusher: 'Ore Crusher',
+  foundry: 'Foundry', metalworking_bench: 'Metalworking Bench', mint: 'Minting Bench', gem_polisher: 'Gemstone Polishing Bench',
+  jewelry_bench: 'Jewelry Crafting Bench', capture_station: 'Recruitment Station',
 };
 const STATION_ICON: Record<string, [IconShape, string, string]> = {
   hand: ['hammer', '#e4c36f', '#fff2c4'], workbench: ['table', '#b9884f', '#9aa8b6'], stone_cutter: ['gear', '#9aa8b6', '#d9b382'],
   furnace: ['furnace', '#8b9199', '#ff8a3c'], smelter: ['furnace', '#62707e', '#65d9ff'], anvil: ['hammer', '#6c7884', '#b6c3cf'],
   sawmill: ['gear', '#b9884f', '#d7e3ee'], cooking_station: ['flame', '#a35a3a', '#ffb347'], chemistry_station: ['potion', '#5c7f8c', '#7ff5ff'],
   medicine_station: ['potion', '#5ab87c', '#ff8a8a'], pal_gear: ['sphere', '#4aa8ff', '#d9c2ff'], assembler: ['machine', '#586b7c', '#67e0ff'],
+  wood_workshop: ['log', '#b9884f', '#e3b47f'], masonry_station: ['gear', '#9aa8b6', '#d9b382'], concrete_mixer: ['machine', '#a8aaa6', '#d9b382'],
+  ore_crusher: ['hammer', '#6c7884', '#ffb36b'], foundry: ['furnace', '#5d6975', '#ff9a4d'], metalworking_bench: ['hammer', '#6c7884', '#c9d8e6'],
+  mint: ['core', '#ffd23c', '#fff3a8'], gem_polisher: ['gem', '#8fe0ff', '#ff9ad6'], jewelry_bench: ['ring', '#ffd24a', '#fff4b0'],
+  capture_station: ['trap', '#e4c36f', '#d9a683'],
 };
 export const STATIONS = Object.keys(STATION_NAME);
 
@@ -87,10 +98,13 @@ function itemsTab(ui: UI): string {
     return (order[da?.category || 'misc'] ?? 9) - (order[db?.category || 'misc'] ?? 9) || (da?.name || a).localeCompare(db?.name || b);
   });
   const eqDef = eq.armor ? ITEMS[eq.armor] : null;
+  const jw = wornJewelry(g); const jwDef = jw ? ITEMS[jw.id] : null;
   const armorRow = `<div class="equip-row">
     <div class="equip-slot">${eqDef ? icon(eqDef.shape, eqDef.c1, eqDef.c2) : icon('armor', '#4a5568', '#7f8ea3')}
       <div><b>${eqDef ? esc(eqDef.name) : 'No armor equipped'}</b><span>${eqDef ? `Damage reduction ${eqDef.armor}` : 'Equip Hide, Iron or Pal Alloy armor'}</span></div></div>
-    <div class="equip-hint">Tap an item to add it to your hotbar. Use food and medicine to heal.</div>
+    <div class="equip-slot">${jwDef ? icon(jwDef.shape, jwDef.c1, jwDef.c2) : icon('ring', '#4a5568', '#7f8ea3')}
+      <div><b>${jwDef ? esc(jwDef.name) : 'No jewelry worn'}</b><span>${jw ? `Charisma +${Math.round(jw.bonus * 100)}% on sales${jw.quality >= 3 ? ' · +' + (jw.quality * 2) + '% human work speed' : ''}` : 'Wear jewelry from your bag to boost sale prices'}</span></div>${jw ? `<button class="btn tiny" data-action="use" data-arg="${jw.id}">Remove</button>` : ''}</div>
+    <div class="equip-hint">Tap an item to add it to your hotbar. Use food and medicine to heal. Recruited humans can be equipped in the Crew panel (H). <button class="btn tiny cyan" data-panel="paldex">Open Paldex Encyclopedia</button></div>
   </div>`;
   if (!ids.length) return armorRow + `<div class="empty">Your pack is empty. Gather wood, stone and fiber from the world.</div>`;
   const cells = ids.map(id => {
@@ -98,7 +112,9 @@ function itemsTab(ui: UI): string {
     const n = inv[id];
     const dur = def.tool ? g.durabilityOf(id) : 0;
     const durPct = def.tool ? (dur / def.tool.durability) * 100 : 0;
-    const actions = (def.food || def.armor) ? `<button class="btn tiny gold" data-action="use" data-arg="${id}">${def.food ? 'Eat' : 'Equip'}</button>` : '';
+    const isNet = id === 'recruit_net' || id === 'master_net';
+    const isJewel = id.startsWith('jewel_');
+    const actions = (def.food || def.armor || isNet || isJewel) ? `<button class="btn tiny gold" data-action="use" data-arg="${id}">${def.food ? 'Eat' : isNet ? 'Aim & throw' : isJewel ? (eq.jewelry === id ? 'Unequip' : 'Wear') : 'Equip'}</button>` : '';
     return `<div class="item-cell" title="${esc(def.desc || def.name)}">
       <button class="item-main" data-action="select" data-arg="${id}">
         <span class="item-ico">${icon(def.shape, def.c1, def.c2)}</span>
@@ -141,7 +157,8 @@ function g_stationNear(ui: UI, station: string): boolean {
   const g = ui.game;
   const p = g.state.player;
   for (const s of g.structs.values()) {
-    if (s.data.type === station && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5) return true;
+    const type = s.data.type;
+    if ((type === station || STRUCTURE_DEFS[type]?.station === station) && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5) return true;
   }
   return false;
 }
@@ -203,7 +220,7 @@ function buildPanel(ui: UI): string {
       <input id="build-search" class="search" type="search" placeholder="Search blocks and structures…" value="${esc(ui.buildSearch)}" autocomplete="off" />
       <div class="filter-row wrap">${chips}</div>
     </div>
-    <div class="build-note"><b>${entries.length}</b> entries · Structures placed inside a Palbox territory are automated by your working Pals. Blocks snap to the grid and obey support rules.</div>
+    <div class="build-note"><b>${entries.length}</b> entries · Structures placed inside a Palbox territory are automated by your working Pals and recruited humans. Blocks snap to the grid and obey support rules. <button class="btn tiny cyan" data-action="open_builder">Manage / upgrade buildings</button></div>
     <div class="build-grid" id="build-grid">${cards || '<div class="empty">Nothing matches that search.</div>'}</div>`;
 }
 
@@ -289,8 +306,9 @@ function palboxTab(ui: UI): string {
   const nBox = state.pals.filter(p => p.location === 'box').length;
   const nBase = state.pals.filter(p => p.location === 'base').length;
   const nComp = state.pals.filter(p => p.location === 'companion').length;
-  const head = `<div class="stat-strip"><span><b>${state.pals.length}</b> Captured</span><span><b>${nBox}</b> In Palbox</span><span><b>${nBase}</b> Working</span><span><b>${nComp}/1</b> Companion</span><span><b>${Object.values(state.codex).filter(c => c.caught > 0).length}/${PAL_SPECIES.length + Object.keys(state.hybrids || {}).length}</b> Species caught</span><span><b>${Object.keys(state.hybrids || {}).length}</b> Hybrids discovered</span></div>`;
-  const hint = `<div class="note">Deploy one Pal as your <b>companion</b> to fight at your side. Deploy others to a <b>base</b> and they will walk to farms and stations inside the territory and work there. Pals level up at a Training Dummy. Heal fainted Pals with <b>Medicine</b>.</div>`;
+  const ds = paldexStats(state);
+  const head = `<div class="stat-strip"><span><b>${state.pals.length}</b> Captured</span><span><b>${nBox}</b> In Palbox</span><span><b>${nBase}</b> Working</span><span><b>${nComp}/1</b> Companion</span><span><b>${ds.caughtSpecies}/${ds.totalKnown}</b> Species caught</span><span><b>${ds.hybridTotal}</b> Hybrids registered</span></div>`;
+  const hint = `<div class="note">Deploy one Pal as your <b>companion</b> to fight at your side. Deploy others to a <b>base</b> and they will walk to farms and stations inside the territory and work there. Pals level up at a Training Dummy. Heal fainted Pals with <b>Medicine</b>. <button class="btn tiny cyan" data-panel="paldex">Open Paldex Encyclopedia (X)</button> <small class="muted">${ds.discovered}/${ds.totalKnown} species discovered · ${ds.completion.toFixed(1)}% complete</small></div>`;
   if (!pals.length) return head + hint + `<div class="empty">No Pals yet. Weaken a wild Pal, then throw a Pal Sphere at it (C on desktop, BALL on touch).</div>`;
   return head + hint + `<div class="pal-grid">${pals.map(p => palCard(ui, p)).join('')}</div>`;
 }
@@ -451,10 +469,11 @@ function breedTab(ui: UI): string {
   const db = hybrids.length ? `<div class="hybrid-grid">${hybrids.slice().sort((a, b) => (b.generation || 0) - (a.generation || 0)).slice(0, 40).map(h => {
     const hp = palPalette(h);
     const par = (h.parentSpecies || []).map(idn => PAL_BY_ID[idn]?.name || '?').join(' + ');
-    return `<div class="hybrid-card"><span class="pal-ico small">${palIcon(hp.main, hp.accent, '❖')}</span><div><b>${esc(h.name)}</b><small>Gen ${h.generation || 1} · ${h.elements.map(x => esc(ELEMENT_NAMES[x] || x)).join('/')} · Mount: ${(h.mounts || []).join('/') || 'none'} · T${h.mountTier || 1}</small><small class="muted">${esc(par)}${h.mutations?.length ? ` · ${h.mutations.map(m => esc(MUTATION_BY_ID[m]?.name || m)).join(', ')}` : ''}</small></div></div>`;
+    return `<button class="hybrid-card" data-action="paldex_open" data-arg="${esc(h.id)}" title="Open Paldex entry #${String(h.num).padStart(4, '0')} ${esc(h.name)}"><span class="pal-ico small">${palIcon(hp.main, hp.accent, '❖')}</span><div><b>#${String(h.num).padStart(4, '0')} ${esc(h.name)}</b><small>Gen ${h.generation || 1} · ${h.elements.map(x => esc(ELEMENT_NAMES[x] || x)).join('/')} · Mount: ${(h.mounts || []).join('/') || 'none'} · T${h.mountTier || 1}</small><small class="muted">${esc(par)}${h.mutations?.length ? ` · ${h.mutations.map(m => esc(MUTATION_BY_ID[m]?.name || m)).join(', ')}` : ''}</small></div></button>`;
   }).join('')}</div>` : `<div class="empty small">No hybrids discovered yet. Breed your first pair to start the hybrid database.</div>`;
   return `<div class="filter-row wrap">${tabs}</div>
     <div class="note"><b>How breeding works:</b> assign two Pals stored in the Palbox to a breeding facility with at least <b>${BREED_FOOD_COST} Wheat</b> (grown in Farm Plots; base storage is used first, then your bag). After the cycle the facility lays a physical egg in the base incubator. Hatch it when warm. Every egg is a new hybrid: it inherits body parts, elements, work abilities, mount types, stats and traits from both parents — and hybrids can breed again to make Generation 2, 3, 4… Higher-tier facilities, generation and the <b>Pal Mutation Chance</b> slider raise mutation odds.</div>
+    <div class="filter-row wrap"><button class="btn small cyan" data-panel="paldex">Open Paldex Encyclopedia (X) · ${Object.keys(state.hybrids || {}).length} registered hybrid species</button></div>
     ${reqRow}
     <h4 class="sec-title">Breeding facilities at ${esc(base.name)} <small>Research them in TECH (T → Breeding). Placeable types: ${allTypes.map(t => BREED_FACILITIES[t]?.name || STRUCTURE_DEFS[t]?.name || t).join(', ')}.</small></h4>
     ${facCards || `<div class="empty small">No breeding facility built here yet. Open TECH (T) → Breeding, research Breeding Pen, then build a Basic Breeding Pen or Breeding Facility inside your Palbox territory.</div>`}
@@ -464,85 +483,13 @@ function breedTab(ui: UI): string {
     ${db}`;
 }
 
-function codexTab(ui: UI): string {
-  const g = ui.game, codex = g.state.codex;
-  const filter = ui.codexFilter;
-  const counts = { all: 0, seen: 0, caught: 0 };
-  const list = PAL_SPECIES.filter(sp => {
-    const c = codex[sp.id]; const seen = !!c?.seen, caught = (c?.caught || 0) > 0;
-    if (seen) counts.seen++; if (caught) counts.caught++; counts.all++;
-    if (filter === 'seen') return seen && !caught;
-    if (filter === 'caught') return caught;
-    if (filter === 'unknown') return !seen;
-    return true;
-  });
-  const total = PAL_SPECIES.length;
-  let detail = '';
-  const selSp = ui.codexSel ? PAL_BY_ID[ui.codexSel] : null;
-  if (selSp) {
-    const c = codex[selSp.id];
-    if (c?.seen) {
-      const pal = palPalette(selSp);
-      const habitats = selSp.habitat.map(b => BIOMES.find(x => x.key === b)?.name || b).join(', ');
-      const traitRows = selSp.works.map(j => `<span class="trait job">${esc(JOB_NAMES[j] || j)}</span>`).join('');
-      const saddleNames = SADDLES.filter(s => saddleFits(selSp, s)).map(s => s.name).join(', ');
-      detail = `<div class="codex-detail">
-        <span class="pal-ico big">${palGlyph(selSp)}</span>
-        <div class="codex-detail-mid">
-          <b>#${String(selSp.num).padStart(3, '0')} ${esc(selSp.name)}${selSp.hybrid ? ` <span class="pill">Gen ${selSp.generation || 1} Hybrid</span>` : ''}</b>
-          <small><span class="rar" style="color:${PAL_RARITY_COLORS[selSp.rarity]}">${PAL_RARITY[selSp.rarity]}</span> · Captured ${c.caught} · Capture rate ${Math.round(selSp.captureRate * 100)}%${selSp.hybrid ? ` · Parents: ${esc((selSp.parentSpecies || []).map(idn => PAL_BY_ID[idn]?.name || idn).join(' + '))}` : ''}</small>
-          <div class="el-row">${elBadges(selSp.elements)}${traitRows}<span class="trait">Mount: ${(selSp.mounts || []).join(' / ') || 'none'} (T${selSp.mountTier || 1})</span></div>
-          <p>${esc(selSp.desc)}</p>
-          <small><b>Habitat:</b> ${esc(selSp.hybrid ? 'Bred hybrids (Palbox eggs)' : habitats)} · <b>Base stats:</b> HP ${selSp.base.hp} · ATK ${selSp.base.atk} · DEF ${selSp.base.def} · SPD ${selSp.base.spd} · WORK ${selSp.base.work}</small>
-          <small><b>Saddles that fit:</b> ${esc(saddleNames || 'none')}${selSp.mutations?.length ? ` · <b>Mutations:</b> ${selSp.mutations.map(m => esc(MUTATION_BY_ID[m]?.name || m)).join(', ')}` : ''}</small>
-        </div>
-      </div>`;
-    } else detail = `<div class="codex-detail"><div class="codex-detail-mid"><b>Undiscovered species</b><small>Find and see this Pal in the Wildlands to unlock its entry.</small></div></div>`;
-  }
-  const per = 60;
-  const pages = Math.max(1, Math.ceil(list.length / per));
-  const page = Math.max(0, Math.min(pages - 1, ui.codexPage));
-  ui.codexPage = page;
-  const cells = list.slice(page * per, page * per + per).map(sp => {
-    const c = codex[sp.id]; const seen = !!c?.seen; const caught = c?.caught || 0;
-    const ico = seen ? palGlyph(sp) : palIcon('#3c4a5a', '#5d6e80', '?');
-    return `<button class="codex-cell ${seen ? '' : 'unknown'} ${caught ? 'caught' : ''} ${ui.codexSel === sp.id ? 'sel' : ''}" data-action="codex_pick" data-arg="${sp.id}" title="${seen ? esc(sp.name) : 'Undiscovered'}">
-      <span class="codex-num">#${String(sp.num).padStart(3, '0')}</span>
-      <span class="codex-ico">${ico}</span>
-      <span class="codex-name">${seen ? esc(sp.name) : '???'}</span>
-      ${seen ? `<span class="codex-dots">${sp.elements.map(e => `<i style="background:${ELEMENT_COLORS[e]}"></i>`).join('')}${caught ? `<em>★ ${caught}</em>` : ''}</span>` : ''}
-    </button>`;
-  }).join('');
-  const pager = pages > 1 ? `<div class="bag-pager"><button class="btn tiny" data-action="codex_page" data-arg="-1" ${page <= 0 ? 'disabled' : ''}>◀ Prev</button><span>Page ${page + 1} of ${pages} · entries ${page * per + 1}–${Math.min(list.length, page * per + per)} of ${list.length}</span><button class="btn tiny" data-action="codex_page" data-arg="1" ${page >= pages - 1 ? 'disabled' : ''}>Next ▶</button></div>` : '';
-  const chips = [['all', 'All'], ['caught', 'Caught'], ['seen', 'Seen'], ['unknown', 'Undiscovered']].map(([k, label]) => `<button class="chip ${filter === k ? 'on' : ''}" data-action="codex_filter" data-arg="${k}">${label}</button>`).join('');
-  const st = g.state;
-  const elStatus = codexElementStatus(g);
-  const elAll = elStatus.every(e => e.ok);
-  const goalHtml = `<div class="codex-goal ${st.codexGoal ? 'done' : ''}">
-      <div><b>Codex Goal: catch one Pal of every element</b><small>${st.codexGoal ? 'Reward claimed. Every element is in your Codex.' : 'Reward: 500 gold + 1 Monster Core + 200 XP (claimed once)'}</small>
-        <div class="el-row">${elStatus.map(e => `<span class="el ${e.ok ? 'ok' : 'miss'}" style="--el:${ELEMENT_COLORS[e.el as keyof typeof ELEMENT_COLORS]}">${e.ok ? '✓ ' : ''}${esc(ELEMENT_NAMES[e.el as keyof typeof ELEMENT_NAMES] || e.el)}</span>`).join('')}</div></div>
-      <button class="btn small ${st.codexGoal ? 'ghost' : elAll ? 'primary' : 'ghost'}" data-action="codex_claim" ${st.codexGoal || !elAll ? 'disabled' : ''}>${st.codexGoal ? 'Claimed ✓' : elAll ? 'Claim Reward' : 'Catch all elements'}</button>
-    </div>`;
-  const hybrids = Object.values(st.hybrids || {});
-  const hybridHtml = hybrids.length ? `<h4 class="sec-title">Discovered hybrids <small>${hybrids.length} unique hybrid species bred in this world · tap to view</small></h4><div class="hybrid-grid">${hybrids.slice().sort((a, b) => (b.generation || 0) - (a.generation || 0)).slice(0, 24).map(h => {
-    const hp = palPalette(h);
-    return `<button class="hybrid-card ${ui.codexSel === h.id ? 'sel' : ''}" data-action="codex_pick" data-arg="${h.id}"><span class="pal-ico small">${palIcon(hp.main, hp.accent, '❖')}</span><div><b>${esc(h.name)}</b><small>Gen ${h.generation || 1} · ${h.elements.map(x => esc(ELEMENT_NAMES[x] || x)).join('/')}${h.mutations?.length ? ' · ' + h.mutations.map(m => esc(MUTATION_BY_ID[m]?.name || m)).join(', ') : ''}</small></div></button>`;
-  }).join('')}</div>` : '';
-  return `${goalHtml}<div class="stat-strip"><span><b>${counts.seen}/${total}</b> Seen</span><span><b>${counts.caught}/${total}</b> Caught</span><span><b>${Object.values(codex).reduce((a, c) => a + (c.caught || 0), 0)}</b> Total captures</span><span><b>${hybrids.length}</b> Hybrids discovered</span></div>
-    <div class="filter-row wrap">${chips}</div>
-    ${detail}
-    ${hybridHtml}
-    <div class="codex-grid">${cells || '<div class="empty">No species match this filter.</div>'}</div>
-    ${pager}`;
-}
-
 function palsPanel(ui: UI): string {
-  const tabs: [string, string][] = [['box', 'Palbox'], ['base', 'Base'], ['breed', 'Breeding'], ['codex', 'Codex']];
+  const tabs: [string, string][] = [['box', 'Palbox'], ['base', 'Base'], ['breed', 'Breeding'], ['paldex', 'Paldex']];
   const tabBar = `<div class="tab-bar">${tabs.map(([k, l]) => `<button class="tab ${ui.palTab === k ? 'on' : ''}" data-action="pal_tab" data-arg="${k}">${l}</button>`).join('')}</div>`;
   let body = '';
   if (ui.palTab === 'base') body = baseTab(ui);
   else if (ui.palTab === 'breed') body = breedTab(ui);
-  else if (ui.palTab === 'codex') body = codexTab(ui);
+  else if (ui.palTab === 'paldex') body = paldexPanel(ui);
   else body = palboxTab(ui);
   return tabBar + body;
 }
@@ -883,7 +830,7 @@ function lootPanel(ui: UI): string {
 
 function chestPanel(ui: UI): string {
   const g = ui.game, st = g.state;
-  const s = st.structures.find(x => x.id === ui.activeChestId && x.type === 'storage_chest');
+  const s = st.structures.find(x => x.id === ui.activeChestId && (x.type === 'storage_chest' || /^piece_.*_(chest|container)$/.test(x.type)));
   if (!s) return `<div class="empty">This chest is gone.</div>`;
   s.stock ||= {};
   const stock = Object.entries(s.stock).filter(([k, n]) => n > 0 && ITEMS[k]).sort((a, b) => itemRarity(b[0]) - itemRarity(a[0]) || b[1] - a[1]);
@@ -897,7 +844,7 @@ function chestPanel(ui: UI): string {
     const d = ITEMS[k], n = st.inv[k] || 0;
     return `<div class="loot-row"><span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span><div class="loot-mid"><b>${esc(d.name)} ×${n}</b><small>${CAT_LABEL[d.category] || d.category}</small></div><button class="btn tiny" data-action="chest_store" data-arg="${s.id}|${k}|all">Store stack</button></div>`;
   }).join('') : '<div class="empty small">Your bag is empty.</div>';
-  return `<div class="loot-hero"><div><b>Storage Chest</b><small>${stock.length} stacks · ${chestTotal} items stored. Press E on the chest to open it. If the chest breaks, its contents drop as a loot bag.</small></div><div class="bag-actions"><button class="btn small gold" data-action="chest_take_all" data-arg="${s.id}" ${stock.length ? '' : 'disabled'}>Take all</button><button class="btn small cyan" data-action="chest_store_materials" data-arg="${s.id}">Store all materials</button></div></div>
+  return `<div class="loot-hero"><div><b>${esc(STRUCTURE_DEFS[s.type]?.name || 'Storage Chest')}</b><small>${stock.length} stacks · ${chestTotal} items stored. Press E on the chest to open it. If the chest breaks, its contents drop as a loot bag.</small></div><div class="bag-actions"><button class="btn small gold" data-action="chest_take_all" data-arg="${s.id}" ${stock.length ? '' : 'disabled'}>Take all</button><button class="btn small cyan" data-action="chest_store_materials" data-arg="${s.id}">Store all materials</button></div></div>
     <h4 class="sec-title">In the chest <small>Take up to your stack limit; extra items stay in the chest.</small></h4>
     <div class="loot-list">${takeRows}</div>
     <h4 class="sec-title">Your bag <small>Store a whole stack per click, or store every resource and block at once.</small></h4>
@@ -1084,6 +1031,7 @@ function pausePanel(ui: UI): string {
   const g = ui.game, st = g.state, p = st.player;
   const hours = Math.floor(st.sessionTime / 3600), mins = Math.floor((st.sessionTime % 3600) / 60);
   const season = seasonOf(st.worldTime);
+  const ds = paldexStats(st);
   return `<div class="pause-info">
       <div><span>Explorer level</span><b>${p.level}</b></div>
       <div><span>Day</span><b>${g.dayNumber}</b></div>
@@ -1102,6 +1050,7 @@ function pausePanel(ui: UI): string {
       <div><span>Villages found</span><b>${st.stats.villagesFound}</b></div>
       <div><span>Final boss</span><b>${st.finalBossDefeated ? 'Colossus defeated ✓' : 'Not defeated'}</b></div>
       <div><span>Hybrids bred</span><b>${Object.keys(st.hybrids || {}).length}</b></div>
+      <div><span>Paldex discovered</span><b>${ds.discovered}/${ds.totalKnown} (${ds.completion.toFixed(1)}%)</b></div>
       <div><span>Tech points</span><b>${st.techPoints}</b></div>
       <div><span>Technologies</span><b>${TECH_LIST.filter(t => techUnlocked(st, t.id)).length}/${TECH_LIST.length}</b></div>
     </div>
@@ -1116,7 +1065,10 @@ function pausePanel(ui: UI): string {
     <div class="menu-list">
       <button class="btn primary big" data-action="resume">Resume Adventure</button>
       <button class="btn" data-action="save">Save World</button>
+      <button class="btn" data-panel="paldex">Paldex Encyclopedia</button>
       <button class="btn" data-panel="tech">Technology Tree</button>
+      <button class="btn" data-panel="crew">Crew &amp; Base Market</button>
+      <button class="btn" data-action="open_builder">Building Manager</button>
       <button class="btn" data-panel="world">World Settings</button>
       <button class="btn" data-panel="settings">Settings</button>
       <button class="btn" data-panel="help">How to Play</button>
@@ -1150,14 +1102,14 @@ function helpPanel(_ui: UI): string {
       <li><kbd>E</kbd><span>Interact with Palbox, stations, caches, beds</span></li><li><kbd>Q</kbd><span>Dodge roll</span></li>
       <li><kbd>C</kbd><span>Throw a Pal Sphere</span></li><li><kbd>R</kbd><span>Rotate structure while placing / eat selected food</span></li>
       <li><kbd>B</kbd><span>Build menu</span></li><li><kbd>I / Tab</kbd><span>Pack &amp; crafting</span></li>
-      <li><kbd>P</kbd><span>Pals, Base and Codex</span></li><li><kbd>M</kbd><span>Open Base management</span></li>
+      <li><kbd>P</kbd><span>Pals, Base and Paldex</span></li><li><kbd>X</kbd><span>Open the Paldex creature encyclopedia</span></li><li><kbd>M</kbd><span>Open Base management</span></li>
       <li><kbd>F</kbd><span>Ride / dismount your companion Pal (needs a compatible saddle). While flying: Space = climb, Q = descend / land, Shift = sprint flight</span></li>
       <li><kbd>T</kbd><span>Technology tree</span></li><li><kbd>E</kbd><span>Drink from water when no structure is nearby</span></li>
       <li><kbd>1 – 8 / Wheel</kbd><span>Select hotbar slot</span></li><li><kbd>Esc</kbd><span>Close menu / pause</span></li>
     </ul></section>
     <section><h4>Touch controls</h4><ul class="keys">
       <li><kbd>Left pad</kbd><span>Move (touch anywhere in the left lower area)</span></li><li><kbd>Right swipe</kbd><span>Look around</span></li>
-      <li><kbd>MINE</kbd><span>Hold to mine the block at your crosshair</span></li><li><kbd>HIT</kbd><span>Attack with tool or weapon</span></li>
+      <li><kbd>MINE</kbd><span>Hold to mine the block at your crosshair. On touch, it snaps onto a nearby block you can mine.</span></li><li><kbd>HIT</kbd><span>Attack with tool or weapon</span></li>
       <li><kbd>BALL</kbd><span>Throw a Pal Sphere at the targeted wild Pal</span></li><li><kbd>E</kbd><span>Interact with a nearby structure</span></li>
       <li><kbd>USE</kbd><span>Eat / use selected item, or rotate while placing</span></li><li><kbd>PLACE</kbd><span>Place the selected block or ghost structure</span></li>
       <li><kbd>JUMP / DODGE / RUN</kbd><span>Jump, dodge roll, toggle sprint</span></li>
@@ -1167,6 +1119,7 @@ function helpPanel(_ui: UI): string {
       <li><b>Bag and looting:</b> click <b>BAG</b> on the HUD to open your bag. It starts at 20 slots per page and upgrades to 30 and 40 slots with materials (Trail Bag → Woven Satchel → Expedition Pack); extra item kinds page over and nothing is ever lost. Search, filter (Gear, Food, Blocks, Materials, Other) and sort by Type, Name, Value or Custom. Click a slot to see rarity, what it is used in, a stat comparison with the same tool on your hotbar, and Repair for tools near an Anvil or Workbench. Drag slots to the hotbar, drag one slot onto another to reorder in Custom sort, or drag to the discard zone. Use Split / Drop to drop part of a stack as a loot bag, and Trash to discard with a confirm. When a stack is full, extra loot drops as a glowing loot bag instead of vanishing. Press E on a cache to open its loot window (Take or Take all that fits); leftovers stay in the cache. Ground loot bags collect automatically when you walk near them, or press E to open the bag. Build a <b>Storage Chest</b> (BUILD → Storage) to store stacks or all materials; press E to open it. NEW dots mark items you have not inspected yet, pickup colors show rarity (Common, Uncommon, Rare, Epic, Legendary), and Recent loot at the bottom of the bag keeps a short history. Food and spheres refill their hotbar slot from your bag when a stack runs out, and a broken tool swaps to the best spare of the same kind. Turn on <b>Death bag (hard mode)</b> in Settings to drop half of each stack in a pink recoverable death bag when you die.</li>
       <li><b>Mine deeper:</b> stone opens copper, iron, silver, gold and platinum at depth. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
       <li><b>Catch Pals:</b> weaken a wild Pal, then throw a sphere. Fire Pals live in the desert and Cinderpeak, Ice Pals in the tundra, Water Pals on coasts, Electric Pals in highlands and jungle, Dark Pals in swamps.</li>
+      <li><b>Paldex encyclopedia (X):</b> every base species has a permanent number from #0001 to #3600, and every new hybrid gets the next free number from #3601. A wild encounter reveals a species' entry, a catch adds to its capture count, and breeding a new hybrid registers its own numbered entry immediately with parents, generation, genes and a rendered portrait from its real 3D model. Catching ten of one species counts ten captures but still one species entry. Open the Paldex from the HUD, pause menu, Pack, Palbox, Breeding tab or with X; filter by caught, bred, hybrid, undiscovered, element, rarity, combat, working, mount or legendary, search by name or number, and tap any card for its full profile. Undiscovered species hide their name, portrait, description, habitat and elements. Open the Paldex in the old Codex tab, Breeding tab hybrid cards, or Pals → Paldex tab.</li>
       <li><b>Build a base:</b> place a Palbox. Deploy Pals to work there. Build a Logging Station, Mining Station, Farm Plot, Furnace, Sawmill, Generator and Warehouse. Workers walk to each station and produce goods into base storage.</li>
       <li><b>Upgrade the Palbox:</b> open the Base tab. Each level expands the territory radius and worker slots, up to level 8 with 60 slots.</li>
       <li><b>Survive the night:</b> zombies spawn after 19:00. Build walls, Spike Traps, Turrets and a Watchtower. Keep combat Pals at the base. On even days a raid warning appears before 20:00. Exploding zombies blast walls, and some undead break blocks to reach you.</li>
@@ -1188,6 +1141,7 @@ function helpPanel(_ui: UI): string {
       <li><b>Seasons and weather:</b> the year has four seasons of 3 days each: Spring (crops +20%, ore +10%, depleted mines slowly refill), Summer (crops +5%), Autumn (crops +15%, Earth Pals common), Winter (crops −35%, ore −5%). Rain boosts farm growth by 25% but Fire Pals work 15% slower in mines and storms attract rare Pals.</li>
       <li><b>Dungeons and the expedition portal:</b> press E at a dungeon entrance in the world, or build an <b>Expedition Portal</b> in your base and press E, to start a 3-wave dungeon run. Clear all waves for gold, XP, Amethyst, Pal Essence and a rare Pal egg (sent to a base Incubator).</li>
       <li><b>Weekly siege and final boss:</b> every 7th night (days 7, 14, 21 and so on) at 20:00, bandits and the undead lay siege to your base. Survive for gold, a Monster Core, village reputation and a spot in your record. After you survive a siege (day 10 or later) the <b>Cinderpeak Colossus</b> can appear as an event; defeat or capture it for the Cinderpeak Crown. Finish the Codex goal (catch one Pal of each element) and claim 500 gold and a Monster Core in the Codex tab.</li>
+      <li><b>Universal economy, jewelry and crew:</b> research the <b>Economy &amp; Industry</b> technologies (TECH, T). Build a Wood Workshop, Masonry Station, Concrete Mixer, Ore Crusher, Foundry, Metalworking Bench, Mint, Gemstone Polishing Bench and Jewelry Crafting Bench to turn every log, stone, ore and gem into processed goods, building pieces and five grades of jewelry. Sell anything to any merchant: specialists pay more for their focus goods, and prices react to supply and demand. Capture weakened humans with Recruit Nets (crafted at a Recruitment Station), assign them one of 21 jobs in the <b>Crew</b> panel (H), equip them, and trade with them directly by pressing E. Stock a Market Stall and assign a Base Merchant to earn gold while you explore; add a Trade Route Post to connect a discovered town for +20% stall sales and village reputation. Press E on a placed building piece or use BUILD → Manage / upgrade buildings to upgrade wood → stone → concrete → metal → advanced in place, or dismantle for a 75% refund.</li>
       <li><b>Share worlds:</b> in the pause menu, press <b>Seed code</b> or <b>Create save code</b>. Paste a <b>PALB-SEED-…</b> code into the New World seed box for the same map, or paste a <b>PALB-SAVE-1:…</b> code into the pause menu and press Import to load a friend's full save.</li>
     </ol></section>
     <section><h4>Credits &amp; links</h4>
@@ -1212,10 +1166,15 @@ export function renderPanelContent(ui: UI): { title: string; sub: string; body: 
       const isDeath = ui.lootSource === 'bag' && ui.game.state.groundLoot.find(b => b.id === ui.activeLootId)?.death;
       return { title: isDeath ? 'Death Bag' : ui.lootSource === 'bag' ? 'Loot Bag' : 'Cache Loot', sub: 'Take items from the loot list — what does not fit stays here', body: lootPanel(ui) };
     }
-    case 'chest': return { title: 'Storage Chest', sub: 'Deposit stacks and materials, or take them back to your bag', body: chestPanel(ui) };
+    case 'chest': return { title: 'Storage Container', sub: 'Deposit stacks and materials, or take them back to your bag', body: chestPanel(ui) };
+    case 'crew': return { title: 'Crew & Base Market', sub: 'Recruited humans, jobs, equipment, direct trading and marketplace', body: crewPanel(ui) };
+    case 'human_trade': return { title: 'Trade with Crew', sub: 'Sell goods directly to your recruited humans and buy what they carry', body: humanTradePanel(ui) };
+    case 'market': return { title: 'Base Market', sub: 'Stock market stalls, assign a merchant and open trade routes', body: marketPanel(ui) };
+    case 'builder': return { title: 'Building Manager', sub: 'Upgrade buildings in place or dismantle them for a 75% material refund', body: builderPanel(ui) };
     case 'inventory': return { title: 'Pack & Crafting', sub: 'Select hotbar items, craft tools and manage equipment', body: inventoryPanel(ui) };
     case 'build': return { title: 'Build', sub: 'Blocks, furniture, production, Pal facilities and defenses', body: buildPanel(ui) };
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };
+    case 'paldex': return { title: 'Paldex Encyclopedia', sub: 'Every species has one permanent entry · catch, breed and encounter to complete your collection', body: paldexPanel(ui) };
     case 'trade': return { title: 'Trade', sub: 'Buy and sell goods for gold coins', body: tradePanel(ui) };
     case 'mine': return { title: 'Resource Mine', sub: 'Deposit, assigned Pals, production, storage and upgrades', body: minePanel(ui) };
     case 'village': return { title: 'Village', sub: 'Quests, reputation perks and village services', body: villagePanel(ui) };

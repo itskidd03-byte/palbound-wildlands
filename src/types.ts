@@ -1,14 +1,16 @@
 import type { WorldSettings } from './frontier';
 import type { PalSpecies } from './paldata';
 export type Element = 'grass' | 'water' | 'fire' | 'earth' | 'electric' | 'ice' | 'dark' | 'flying' | 'neutral';
-export type Job = 'kindling' | 'watering' | 'planting' | 'generating' | 'handiwork' | 'lumbering' | 'mining' | 'medicine' | 'cooling' | 'transporting' | 'farming';
+export type Job = 'kindling' | 'watering' | 'planting' | 'generating' | 'handiwork' | 'lumbering' | 'mining' | 'medicine' | 'cooling' | 'transporting' | 'farming'
+  | 'merchant' | 'masonry' | 'crafting' | 'metalworking' | 'gem_polishing' | 'jewelry' | 'smelting' | 'refining' | 'construction' | 'storage' | 'animal_care' | 'defense' | 'gathering' | 'logging' | 'cooking';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'hammer' | 'bow' | 'crossbow';
 export type Quality = 'low' | 'medium' | 'high';
 export type IconShape =
   | 'cube' | 'log' | 'rock' | 'gem' | 'ingot' | 'shard' | 'sphere' | 'pickaxe' | 'axe' | 'shovel'
   | 'sword' | 'hammer' | 'bow' | 'crossbow' | 'armor' | 'food' | 'berry' | 'meat' | 'hide' | 'fiber'
   | 'herb' | 'seed' | 'potion' | 'arrow' | 'core' | 'crystal' | 'cloth' | 'egg' | 'bone'
-  | 'furnace' | 'table' | 'chest' | 'bed' | 'farm' | 'gear' | 'flame' | 'tower' | 'trap' | 'incubator' | 'bolt' | 'drop' | 'star' | 'machine';
+  | 'furnace' | 'table' | 'chest' | 'bed' | 'farm' | 'gear' | 'flame' | 'tower' | 'trap' | 'incubator' | 'bolt' | 'drop' | 'star' | 'machine'
+  | 'ring' | 'necklace' | 'bracelet' | 'earring' | 'crown';
 
 export interface Cost { item: string; count: number }
 export interface Settings { quality: Quality; sound: boolean; sensitivity: number; invertY?: boolean; deathBag?: boolean; world?: WorldSettings }
@@ -97,6 +99,11 @@ export interface StructureData {
   breedStart?: number;
   breedEnd?: number;
   breedTier?: number;
+  // economy expansion: market stall stock and trade route data
+  route?: string;
+  earned?: number;
+  sold?: number;
+  workerId?: string;
 }
 export interface PlayerState {
   x: number; y: number; z: number;
@@ -153,7 +160,7 @@ export interface GameState {
   inv: Record<string, number>;
   hotbar: (string | null)[];
   selectedSlot: number;
-  equipment: { armor: string | null };
+  equipment: { armor: string | null; jewelry?: string | null };
   durability: Record<string, number>;
   settings: Settings;
   craftingUnlocks: string[];
@@ -206,4 +213,60 @@ export interface GameState {
   techPoints: number;
   research: { techId: string; endsAt: number } | null;
   foodTimers: Record<string, number>;
+  // universal resource processing, economy, jewelry and human workforce expansion
+  humans: HumanWorker[];
+  econ: EconState;
+  // Paldex encyclopedia and collection system
+  paldex: PaldexState;
+}
+
+export interface PaldexEntry {
+  speciesId: string;
+  num: number;
+  name: string;
+  desc: string;
+  portrait?: string;
+  portraitRev?: string;
+  eggMove?: string;
+  elements: Element[];
+  rarity: number;
+  habitat: string[];
+  works: Job[];
+  mounts: string[];
+  combatRole?: string;
+  combatAbility?: string;
+  traits?: string[];
+  mutations?: string[];
+  hybrid: boolean;
+  generation?: number;
+  parents?: string[];
+  discovered: boolean;
+  seen: boolean;
+  caught: number;
+  bred: number;
+  discoveredAt?: number;
+  caughtAt?: number;
+  bredAt?: number;
+  research: number;
+  lastUpdated?: number;
+}
+
+export interface PaldexState {
+  entries: Record<string, PaldexEntry>;
+  version: number;
+}
+
+export interface HumanWorker {
+  id: string; name: string; look: string; baseId?: string; level: number; xp: number;
+  hp: number; maxHp: number; stamina: number; hunger: number; rest: number; morale: number; loyalty: number;
+  skills: Record<string, number>; traits: string[]; job: string; equipment: string[];
+  inventory: Record<string, number>; gold: number; prefs: string[]; personality: string;
+  status?: string; workT?: number; targetStation?: string; resting?: boolean; thinkT?: number;
+  createdAt: number;
+}
+export interface TradeRoute { baseId: string; poiId: string; enabled: boolean; sold: number; gold: number }
+export interface EconState {
+  supply: Record<string, number>;
+  tradeRoutes: TradeRoute[];
+  tick: number;
 }

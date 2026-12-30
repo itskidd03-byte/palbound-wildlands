@@ -188,6 +188,12 @@ const BASE_BY_ID: Record<string, PalSpecies> = Object.fromEntries(PAL_SPECIES.ma
 export const HYBRID_SPECIES: Record<string, PalSpecies> = {};
 export function registerHybridSpecies(sp: PalSpecies): void { HYBRID_SPECIES[sp.id] = sp; }
 export function getPalSpecies(id: string): PalSpecies | undefined { return BASE_BY_ID[id] || HYBRID_SPECIES[id]; }
+/** Next free permanent Paldex number. Base species use 1..3600; hybrids continue from 3601. */
+export function nextPaldexNumber(): number {
+  let max = PAL_SPECIES.length;
+  for (const sp of Object.values(HYBRID_SPECIES)) if (sp && typeof sp.num === 'number' && sp.num > max) max = sp.num;
+  return max + 1;
+}
 /** Base species plus registered hybrids. Object.keys() returns only the static base roster. */
 export const PAL_BY_ID: Record<string, PalSpecies> = new Proxy(BASE_BY_ID, {
   get(target, prop: string) { return target[prop] ?? HYBRID_SPECIES[prop]; },

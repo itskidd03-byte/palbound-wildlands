@@ -4,6 +4,10 @@
 // ---------------------------------------------------------------------------
 import type { Cost, GameState } from './types';
 import type { MountKind } from './paldata';
+import {
+  WOOD_RECIPE_IDS, WOOD_STRUCT_IDS, STONE_RECIPE_IDS, STONE_STRUCT_IDS, METAL_RECIPE_IDS, METAL_STRUCT_IDS,
+  GOLD_RECIPE_IDS, GOLD_STRUCT_IDS, GEM_RECIPE_IDS, JEWELRY_RECIPE_IDS, JEWELRY_MASTER_RECIPE_IDS, CAPTURE_RECIPE_IDS,
+} from './econ-defs';
 
 // ---------------------------------------------------------------------------
 // World settings (0-100 sliders, saved per world)
@@ -154,6 +158,11 @@ export function sPopMul(st: GameState): number { const w = wsVal(st, 'palPopulat
 // ---------------------------------------------------------------------------
 export function itemWeight(id: string): number {
   if (id === 'gold_coin') return 0;
+  if (id.startsWith('jewel_')) return 0.4;
+  if (id.startsWith('polished_')) return 0.5;
+  if (id === 'gold_bar' || id.startsWith('crushed_')) return 1.8;
+  if (id === 'recruit_net' || id === 'master_net') return 1.5;
+  if (/(_plate|_beam|_pipe|_component|_flooring|_wall|_roofing|_stairs|_fence|_gate|_door|_platform|_foundation|_decorative|_slab)$/.test(id)) return 1.6;
   if (id.startsWith('saddle_') || id.endsWith('_saddle') || id === 'fast_harness') return 2.5;
   if (['pickaxe', 'axe', 'sword', 'hammer', 'shovel', 'bow', 'crossbow'].some(k => id.endsWith('_' + k)) || id === 'bow' || id === 'crossbow') return 3;
   if (id === 'wooden_hammer' || id === 'iron_hammer' || id === 'crossbow') return 4;
@@ -237,7 +246,7 @@ export function saddleFits(sp: { mounts: MountKind[]; mountTier: number; element
 // ---------------------------------------------------------------------------
 // Technology tree
 // ---------------------------------------------------------------------------
-export type TechCategory = 'survival' | 'pal' | 'gear' | 'breeding' | 'production' | 'combat';
+export type TechCategory = 'survival' | 'pal' | 'gear' | 'breeding' | 'production' | 'combat' | 'economy';
 export const TECH_CATEGORIES: { key: TechCategory; name: string; desc: string; color: string }[] = [
   { key: 'survival', name: 'Survival', desc: 'Tools, shelter, cooking and smelting.', color: '#ffb86b' },
   { key: 'pal', name: 'Pal Management', desc: 'Palbox, care, automation and storage.', color: '#67d9ff' },
@@ -245,6 +254,7 @@ export const TECH_CATEGORIES: { key: TechCategory; name: string; desc: string; c
   { key: 'breeding', name: 'Breeding', desc: 'Breeding facilities, incubation, genetics and mutations.', color: '#ff8ac4' },
   { key: 'production', name: 'Base Production', desc: 'Logging, quarries, mines, industry and logistics.', color: '#8fe08b' },
   { key: 'combat', name: 'Combat', desc: 'Weapons, armor, elemental gear and defenses.', color: '#ff7a6a' },
+  { key: 'economy', name: 'Economy & Industry', desc: 'Wood, stone and metal processing, gold, gems, jewelry, recruitment and trade.', color: '#ffd24a' },
 ];
 export interface TechDef {
   id: string; name: string; category: TechCategory; tier: number; cost: number; research: number;
@@ -341,6 +351,26 @@ export const TECH_LIST: TechDef[] = [
     { flags: ['pal_combat_training'] }),
   T('advanced_defenses', 'Advanced Defensive Structures', 'combat', 2, 2, 10, ['stone_crafting'], [{ item: 'stone', count: 10 }, { item: 'iron_ingot', count: 2 }], 'Pal Defense Turret, Spike Trap and Watchtower.',
     { structures: ['turret', 'spike_trap', 'watchtower'] }),
+
+  // ---- ECONOMY & INDUSTRY ----
+  T('woodworking', 'Wood Workshop', 'economy', 1, 1, 6, ['basic_tools'], [{ item: 'anywood', count: 6 }, { item: 'fiber', count: 4 }], 'Wood Workshop and every wood recipe: planks, beams, poles, flooring, walls, roofing, stairs, fences, gates, doors, furniture, chests, platforms, foundations and blocks for all six wood types. Also unlocks wood building pieces and the Woodland Cottage Kit.',
+    { structures: ['wood_workshop', 'prefab_cottage', ...WOOD_STRUCT_IDS], recipes: [...WOOD_RECIPE_IDS] }),
+  T('masonry', 'Masonry & Concrete', 'economy', 1, 2, 8, ['stone_crafting'], [{ item: 'stone', count: 10 }, { item: 'clay', count: 4 }], 'Masonry Station and Concrete Mixer. Process stone into cobblestone, smooth stone, bricks, concrete, marble and slate, then craft slabs, stairs, walls, pillars, flooring, foundations, fences and decorative masonry.',
+    { structures: ['masonry_station', 'concrete_mixer', ...STONE_STRUCT_IDS], recipes: [...STONE_RECIPE_IDS] }),
+  T('metallurgy', 'Ore Crusher & Foundry', 'economy', 2, 2, 10, ['metalworking'], [{ item: 'iron_ingot', count: 6 }, { item: 'stone_bricks', count: 8 }], 'Ore Crusher, Foundry and Metalworking Bench. Crush ore, smelt richer ingot batches, and manufacture every metal into plates, beams, pipes, blocks, floors, walls, fences, doors, roofing, furniture, containers and components. Also unlocks the Stone Watchtower Kit.',
+    { structures: ['ore_crusher', 'foundry', 'metalworking_bench', 'prefab_tower', ...METAL_STRUCT_IDS], recipes: [...METAL_RECIPE_IDS] }),
+  T('minting', 'Minting & Goldworking', 'economy', 2, 2, 9, ['metallurgy'], [{ item: 'gold_ingot', count: 1 }, { item: 'stone_bricks', count: 6 }, { item: 'iron_ingot', count: 4 }], 'Minting Bench, Golden Monument and goldworking recipes: mint gold ingots and bars into gold coins, cast gold bars at the Foundry, and craft solid gold blocks, floors, walls, pillars, doors, furniture and luxury building pieces.',
+    { structures: ['mint', 'luxury_monument', ...GOLD_STRUCT_IDS], recipes: [...GOLD_RECIPE_IDS] }),
+  T('gemcraft', 'Gemstone Polishing', 'economy', 2, 2, 11, ['metalworking'], [{ item: 'iron_ingot', count: 4 }, { item: 'copper_ingot', count: 4 }, { item: 'glass', count: 2 }], 'Gemstone Polishing Bench. Cut rough rubies, sapphires, diamonds and emeralds into polished gemstones, then refine them into Basic, Fine, Rare, Mastercrafted and Legendary grades worth far more gold.',
+    { structures: ['gem_polisher'], recipes: [...GEM_RECIPE_IDS] }),
+  T('jewelry', 'Jewelry Crafting', 'economy', 3, 3, 15, ['gemcraft', 'minting'], [{ item: 'gold_ingot', count: 2 }, { item: 'iron_ingot', count: 4 }, { item: 'glass', count: 2 }], 'Jewelry Crafting Bench and Basic and Fine jewelry: gold rings, gemstone rings, necklaces, bracelets, earrings, crowns and luxury sets.',
+    { structures: ['jewelry_bench'], recipes: JEWELRY_RECIPE_IDS.filter(id => !JEWELRY_MASTER_RECIPE_IDS.includes(id)) }),
+  T('master_jewelry', 'Mastercrafted Jewelry', 'economy', 4, 4, 22, ['jewelry'], [{ item: 'gold_ingot', count: 6 }, { item: 'ruby', count: 2 }, { item: 'pal_alloy', count: 1 }], 'Rare, Mastercrafted and Legendary jewelry recipes. Combine higher-grade polished gemstones with precious metals for the most valuable luxury goods in the Wildlands.',
+    { recipes: [...JEWELRY_MASTER_RECIPE_IDS] }),
+  T('human_resources', 'Human Recruitment', 'economy', 1, 2, 9, ['pal_management'], [{ item: 'cloth', count: 4 }, { item: 'fiber', count: 8 }, { item: 'iron_ingot', count: 2 }], 'Recruitment Station, Recruit Net and Master Recruit Net. Capture human NPCs and bring them to your base as persistent workers with their own skills, jobs, needs and equipment.',
+    { structures: ['recruitment_station'], recipes: [...CAPTURE_RECIPE_IDS] }),
+  T('commerce', 'Base Marketplace & Trade Routes', 'economy', 2, 2, 10, ['human_resources', 'basic_tools'], [{ item: 'planks', count: 10 }, { item: 'stone_bricks', count: 6 }, { item: 'gold_ingot', count: 1 }], 'Market Stall and Trade Route Post. Stock goods, assign human merchants to sell them for gold, and open trade routes to discovered towns for higher prices and village reputation.',
+    { structures: ['market_stall', 'trade_post'] }),
 ];
 
 export const TECH_DEFS: Record<string, TechDef> = Object.fromEntries(TECH_LIST.map(t => [t.id, t]));

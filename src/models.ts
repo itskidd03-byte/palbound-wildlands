@@ -188,8 +188,16 @@ export function buildPlayerModel(): CreatureModel & { toolGroup: THREE.Group } {
   }
   const toolGroup = group(arms[1], 0, -0.68, -0.08);
   toolGroup.rotation.x = Math.PI + 1.3;
+  // worn jewelry display: pendant on the chest and a ring on the hand
+  const pendant = group(root, 0, 1.3, -0.19);
+  part(pendant, G.torus, '#ffd24a', 0, 0.02, 0, 0.13, 0.11, 0.08, Math.PI / 2);
+  part(pendant, G.octa, '#9ff4ff', 0, -0.08, -0.02, 0.07, 0.09, 0.05, 0, 0, 0, 'glow');
+  const handRing = group(arms[1], 0, -0.64, -0.03);
+  part(handRing, G.torus, '#ffd24a', 0, 0, 0, 0.105, 0.105, 0.09, Math.PI / 2);
+  part(handRing, G.octa, '#ff8fb5', 0, 0.01, -0.09, 0.04, 0.05, 0.035, 0, 0, 0, 'glow');
+  pendant.visible = false; handRing.visible = false;
   finish(root);
-  return { root, kind: 'player', legs, arms, wings: [], hover: 0, height: 1.92, toolGroup };
+  return { root, kind: 'player', legs, arms, wings: [], hover: 0, height: 1.92, toolGroup, extra: { jewelry: pendant, ring: handRing } };
 }
 
 // ---------------------------------------------------------------------------
@@ -211,10 +219,21 @@ export function buildHumanModel(variant: string): CreatureModel {
     const looks: Record<string, [string, string, string]> = {
       wood: ['#6b8c3e', '#d9b56a', '#5a4630'], mineral: ['#7a6a5c', '#c9d2dc', '#3f4652'], pal_material: ['#7a4f9a', '#e7b9d9', '#3c3454'],
       general: ['#3f7f9c', '#f0d08a', '#474d63'], advanced: ['#2f6f8f', '#ffd36a', '#2a2f4a'],
+      jeweler: ['#7a3f6a', '#ffd24a', '#3a2a44'],
     };
     const lk = looks[traderKind] || looks.general;
     shirt = lk[0]; hat = lk[1]; pants = lk[2]; hatType = 'cap';
     if (traderKind === 'advanced') { hatType = 'crown'; }
+    if (traderKind === 'jeweler') { hatType = 'crown'; }
+  } else if (variant.startsWith('recruit_')) {
+    // Recruited humans keep a distinct outfit that reflects the look they had in the world.
+    const look = variant.slice(8);
+    const looks: Record<string, [string, string, string, 'straw' | 'cap' | 'helm' | 'bandana' | 'none']> = {
+      villager_a: ['#4f8a6a', '#d9b56a', '#4a4034', 'straw'], villager_b: ['#a8613c', '#e6d3a3', '#3f4a5a', 'none'], villager_c: ['#5a7fa8', '#c98f65', '#3f4652', 'cap'],
+      guard_v: ['#4c6a94', '#9aa8b6', '#333b52', 'helm'], trader_v: ['#3f7f9c', '#f0d08a', '#474d63', 'cap'], worker_v: ['#8a6a3c', '#e4c36f', '#3a3229', 'bandana'],
+    };
+    const lk = looks[look] || looks.villager_a;
+    shirt = lk[0]; hat = lk[1]; pants = lk[2]; hatType = lk[3]; skin = skins[look.length % skins.length]; hair = hairs[(look.charCodeAt(0)) % hairs.length];
   } else if (isBandit) {
     shirt = { scavenger: '#5c4a3a', raider: '#6a3a34', heavy: '#464c56', archer: '#3f5a3a', scout: '#3a3f4a', captain: '#5a2f4a', leader: '#3d2a52', boss: '#241c30' }[banditType] || '#5c4a3a';
     pants = { scavenger: '#3a332c', raider: '#3a2c2c', heavy: '#2f353d', archer: '#2f3a2e', scout: '#2c3038', captain: '#33203a', leader: '#251b33', boss: '#16121c' }[banditType] || '#3a332c';

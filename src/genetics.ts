@@ -4,7 +4,7 @@
 // again. Every offspring is registered as its own persistent species.
 // ---------------------------------------------------------------------------
 import {
-  PAL_BY_ID, PAL_TRAITS, ELEMENT_PREFIX, PAL_ARCHETYPE_BY_KEY, registerHybridSpecies,
+  PAL_BY_ID, PAL_TRAITS, ELEMENT_PREFIX, PAL_ARCHETYPE_BY_KEY, registerHybridSpecies, nextPaldexNumber,
   HYBRID_SPECIES, mountTypesFor, palPalette, type PalSpecies, type Archetype, type MountKind,
 } from './paldata';
 import { EGG_MOVES, EGG_MOVE_IDS } from './expansions';
@@ -222,9 +222,7 @@ export function breedOffspring(a: PalInstance, b: PalInstance, opts: { worldTime
   const ability = elements[0] && elements[1]
     ? `${ELEMENT_PREFIX[elements[0]]} ${elements[0] === 'fire' ? 'Ember' : 'Elemental'} Burst`
     : `${ELEMENT_PREFIX[elements[0]]} Burst`;
-  let num = 3601;
-  while (HYBRID_SPECIES[`num_${num}`]) num++;
-  HYBRID_SPECIES[`num_${num}`] = { id: `num_${num}` } as PalSpecies;
+  const num = nextPaldexNumber();
   const id = `hy_${generation}_${hashString(`${sa.id}|${sb.id}|${opts.worldTime}|${name}|${rnd()}`, 13).toString(36).slice(2, 10)}`;
   const sp: PalSpecies = {
     id, num, name, archetype, elements, rarity,
@@ -239,7 +237,6 @@ export function breedOffspring(a: PalInstance, b: PalInstance, opts: { worldTime
     combatAbility: ability, potential, hybrid: true, generation, parentSpecies: [sa.id, sb.id], ancestry,
     mutations, secondArch, palette,
   };
-  delete HYBRID_SPECIES[`num_${num}`];
   registerHybridSpecies(sp);
   return { species: sp, traits, elements, eggMove, generation, mutations };
 }

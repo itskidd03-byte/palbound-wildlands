@@ -4,7 +4,7 @@ import {
   ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES, BASE_LEVELS, baseLevelDef, parseCost, payFromMap, itemName, isSolidBlock,
   DAY_LENGTH, SEA_LEVEL, WORLD_SIZE, WORLD_HEIGHT, SAVE_KEY, QUALITY_SETTINGS, OBJECTIVES,
   BAG_TIERS, bagTierDef, repairCostFor, itemRarity,
-  type BuildEntry, type Recipe, type ToolDef, type StructureDef,
+  type BuildEntry, type Recipe, type ToolDef, type StructureDef, type BlockDef,
 } from './data';
 import {
   PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY, registerHybridSpecies,
@@ -38,10 +38,18 @@ import { UI } from './ui/ui';
 import { createNewState, loadState, saveState, hasSave, decodeSeedCode } from './save';
 import * as EX from './expansions';
 import * as EXR from './expansions-runtime';
+import * as ECON from './econ-runtime';
+import * as PALDEX from './paldex';
 import { clamp, smoothstep, hash2, hashString, RNG, dist2d } from './core/rng';
-import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData, TraderState, GroundLoot } from './types';
+import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData, TraderState, GroundLoot, HumanWorker } from './types';
 
 const CS = 16;
+const CAM_DIST = 5.5;
+const CAM_ANCHOR_Y = 1.45;
+const CAM_MIN_ORBIT_PITCH = 0.12;
+const MINE_SNAP_CONE = 0.24;
+const MINE_SNAP_MAX_YAW = 0.6;
+const MINE_SNAP_MAX_PITCH = 0.45;
 const ELEMENT_LIST = ['grass', 'fire', 'water', 'earth', 'electric', 'ice', 'dark', 'flying', 'neutral'] as const;
 
 interface Mob {
@@ -49,7 +57,7 @@ interface Mob {
   kind: 'wildpal' | 'pal' | 'zombie' | 'npc';
   // expansion: wild Pal temperament + NPC (villager, trader, guard, bandit) data
   temper?: Temperament; behavior?: string; behaviorT?: number;
-  npcType?: string; faction?: 'village' | 'bandit'; npcHome?: string; npcRole?: string; traderId?: string;
+  npcType?: string; faction?: 'village' | 'bandit' | 'recruited'; npcHome?: string; npcRole?: string; traderId?: string; humanId?: string;
   villagePoiId?: string; ranged?: boolean; eventTag?: string; lootTier?: number; scheduleSpot?: number;
   speciesId?: string;
   species?: PalSpecies;
@@ -164,11 +172,16 @@ export class Game {
   baseRings = new Map<string, THREE.LineLoop>();
   structHp = new Map<string, number>();
   private aimHit: VoxelHit | null = null;
+  private mineSnapAt = 0;
+  private touchLookActive = false;
+  private mineSnapSuppressed = false;
   private aimMob: Mob | null = null;
   private aimMobHitY = 0;
   private nearestStruct: StructInst | null = null;
   private nearestNpc: Mob | null = null;
   private targetBox!: THREE.LineSegments;
+  private targetFill!: THREE.Mesh;
+  private targetColor = '';
   private targetText = '';
   private promptText: string | null = null;
   placing: { kind: 'block' | 'structure'; id: string; rot: number; entry: BuildEntry; ghost: THREE.Object3D; ghostMat: THREE.MeshBasicMaterial; valid: boolean; tx: number; ty: number; tz: number; px: number; pz: number } | null = null;
@@ -193,11 +206,13 @@ export class Game {
   // mount system runtime (player rides a deployed companion Pal)
   mount: { palUid: string; kind: MountKind; saddle: string; speed: number; stamina: number; maxStamina: number; flying: boolean; grounded: boolean; vy: number; name: string; modelH: number } | null = null;
   private spoilT = 0; private thirstT = 0;
+  // economy expansion runtime flags
+  _econReady = false; _econNeedT = 0; _econMobT = 0;
 
   // input
   keys = new Set<string>();
   joy = { x: 0, y: 0 };
-  input = { primary: false, attack: false, mine: false, dragging: false, lastMX: 0, lastMY: 0 };
+  input = { primary: false, attack: false, mine: false, dragging: false, lastMX: 0, lastMY: 0, dragDist: 0 };
   pointerLocked = false;
   jumpQueued = false; hurtIFrames = 0; lavaT = 0; starveT = 0; private lastHeldKey = ''; heroAtkCd = 0; private toastT: Record<string, number> = {};
 
@@ -293,8 +308,10 @@ export class Game {
       this.lightPool.push(l); this.scene.add(l);
     }
     const tg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.003, 1.003, 1.003));
-    this.targetBox = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.85 }));
-    this.targetBox.visible = false; this.scene.add(this.targetBox);
+    this.targetBox = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: '#ffe37a', transparent: true, opacity: 0.95 }));
+    this.targetBox.visible = false; this.targetBox.renderOrder = 6; this.scene.add(this.targetBox);
+    this.targetFill = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), new THREE.MeshBasicMaterial({ color: '#ffe37a', transparent: true, opacity: 0.15, depthWrite: false }));
+    this.targetFill.visible = false; this.targetFill.renderOrder = 5; this.scene.add(this.targetFill);
   }
 
   resize(): void {
@@ -410,6 +427,8 @@ export class Game {
       // restore deployed Pals
       for (const pal of this.state.pals) if (pal.location !== 'box') this.spawnPalEntity(pal, true);
       EXR.restoreExpansionOnLoad(this);
+      this._econReady = false; this._econNeedT = 0; this._econMobT = 0;
+      ECON.econRestoreOnLoad(this); this._econReady = true;
       this.tutorialMoved = false; this.tutorialT = 0;
       this.ui.showLoading(true, 'Waking the creatures…', 0.95);
       await new Promise((r) => setTimeout(r, 15));
@@ -496,12 +515,17 @@ export class Game {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('mousedown', (e) => this.onCanvasDown(e));
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) { this.input.primary = false; this.input.dragging = false; }
+      if (e.button === 0) { this.input.primary = false; this.input.dragging = false; this.input.dragDist = 0; }
     });
     document.addEventListener('mousemove', (e) => {
       if (this.mode !== 'playing' || this.ui?.modalOpen) return;
       if (document.pointerLockElement === this.canvas) this.rotateCamera(e.movementX, e.movementY);
-      else if (this.input.dragging && !this.isTouch) this.rotateCamera(e.movementX, e.movementY);
+      else if (this.input.dragging && !this.isTouch) {
+        this.input.dragDist += Math.abs(e.movementX) + Math.abs(e.movementY);
+        this.rotateCamera(e.movementX, e.movementY);
+        // Hold still to mine without mouse capture; drag to look around instead.
+        if (this.input.dragDist > 7 && this.input.primary) this.input.primary = false;
+      }
     });
     window.addEventListener('wheel', (e) => {
       if (this.mode !== 'playing' || this.ui.modalOpen || this.isTouch) return;
@@ -529,8 +553,8 @@ export class Game {
     e.preventDefault();
     if (document.pointerLockElement !== this.canvas) {
       this.requestLock();
-      this.input.dragging = true;
-      return;
+      this.input.dragging = true; this.input.dragDist = 0;
+      // Start the action immediately even if mouse capture is blocked; a drag cancels mining and turns the view.
     }
     if (e.button === 0) {
       if (this.placing) this.placeCurrent(); else this.input.primary = true;
@@ -557,6 +581,7 @@ export class Game {
       if (e.code === 'KeyB' && this.ui.panel === 'build') this.ui.closePanel();
       else if ((e.code === 'KeyI' || e.code === 'Tab') && this.ui.panel === 'inventory') this.ui.closePanel();
       else if ((e.code === 'KeyP' || e.code === 'KeyM') && this.ui.panel === 'pals') this.ui.closePanel();
+      else if (e.code === 'KeyX' && this.ui.panel === 'paldex') this.ui.closePanel();
       return;
     }
     if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -566,6 +591,7 @@ export class Game {
       case 'KeyB': this.ui.openPanel('build'); break;
       case 'KeyI': case 'Tab': this.ui.openPanel('inventory'); break;
       case 'KeyP': this.ui.openPanel('pals'); break;
+      case 'KeyX': this.ui.openPanel('paldex'); break;
       case 'KeyM': this.ui.openPanel('pals', { tab: 'base' }); break;
       case 'KeyF': this.toggleMount(); break;
       case 'KeyT': this.ui.openPanel('tech'); break;
@@ -585,7 +611,8 @@ export class Game {
     const s = 0.0023 * (this.state.settings.sensitivity || 1);
     const p = this.state.player;
     p.camYaw -= dx * s;
-    p.camPitch = clamp(p.camPitch + dy * s * (this.state.settings.invertY ? -1 : 1), 0.06, 1.18);
+    // Negative pitch looks up (up to ~54 degrees); positive pitch looks down.
+    p.camPitch = clamp(p.camPitch + dy * s * (this.state.settings.invertY ? -1 : 1), -0.95, 1.18);
   }
 
   private loop(_now: number): void {
@@ -631,6 +658,7 @@ export class Game {
     this.updateBaseTick(dt);
     this.updateEnvironment(dt);
     EXR.updateExpansion(this, dt);
+    ECON.econUpdate(this, dt);
     this.updateTerritoryRings();
     this.updateExploration(dt);
     this.objectiveT -= dt;
@@ -783,18 +811,23 @@ export class Game {
 
   private updateCamera(_dt: number): void {
     const p = this.state.player;
-    const tx = p.x, ty = p.y + 1.45, tz = p.z;
-    const distH = 5.5, cosP = Math.cos(p.camPitch);
-    const ox = Math.sin(p.camYaw) * cosP * distH, oy = Math.sin(p.camPitch) * distH, oz = Math.cos(p.camYaw) * cosP * distH;
+    const tx = p.x, ty = p.y + CAM_ANCHOR_Y, tz = p.z;
+    // Orbit stays at or above shoulder height; negative pitch tilts the view and aim upward instead of sinking the camera.
+    const orbitPitch = clamp(p.camPitch, CAM_MIN_ORBIT_PITCH, 1.18);
+    const cosP = Math.cos(orbitPitch);
+    const ox = Math.sin(p.camYaw) * cosP * CAM_DIST, oy = Math.sin(orbitPitch) * CAM_DIST, oz = Math.cos(p.camYaw) * cosP * CAM_DIST;
     const len = Math.hypot(ox, oy, oz);
-    const dir = new THREE.Vector3(ox / len, oy / len, oz / len);
+    const dir = _vDir.set(ox / len, oy / len, oz / len);
     let dist = len;
-    const origin = new THREE.Vector3(tx, ty, tz);
+    const origin = _vOrigin.set(tx, ty, tz);
     const hit = this.world.raycastSolid(origin, dir, len + 0.2);
     if (hit && hit.dist < len) dist = Math.max(1.1, hit.dist - 0.25);
-    this.camera.position.set(tx + dir.x * dist, ty + dir.y * dist, tz + dir.z * dist);
-    const fx = -Math.sin(p.camYaw), fz = -Math.cos(p.camYaw);
-    this.camera.lookAt(tx + fx * 0.8, ty + 0.2, tz + fz * 0.8);
+    const cx = tx + dir.x * dist, cy = ty + dir.y * dist, cz = tz + dir.z * dist;
+    this.camera.position.set(cx, cy, cz);
+    // True look direction: the crosshair points along yaw and pitch, so you can aim at the sky and at high blocks.
+    const cp = Math.cos(p.camPitch), sp = Math.sin(p.camPitch);
+    const ax = -Math.sin(p.camYaw) * cp, ay = -sp, az = -Math.cos(p.camYaw) * cp;
+    this.camera.lookAt(cx + ax * 8, cy + ay * 8, cz + az * 8);
   }
 
   tryDodge(): void {
@@ -1136,12 +1169,12 @@ export class Game {
     this.ui.setTarget(text);
   }
 
-  private updateAim(): void {
-    if (!this.world || !this.state) return;
-    this.aimHit = null; this.aimMob = null;
+  /** Block under the crosshair that is in reach, or null. */
+  private castBlockAim(): VoxelHit | null {
+    if (!this.world || !this.state) return null;
     const p = this.state.player;
     const dir = this.camera.getWorldDirection(_vDir);
-    let origin = _vOrigin.copy(this.camera.position);
+    const origin = _vOrigin.copy(this.camera.position);
     for (let tries = 0; tries < 4; tries++) {
       const hit = this.world.raycast(origin, dir, 34);
       if (!hit || hit.id === B.WATER || hit.id === B.LAVA) break;
@@ -1150,12 +1183,132 @@ export class Game {
       if (dPlayer > 7.3) break;
       const fx = -Math.sin(p.camYaw), fz = -Math.cos(p.camYaw);
       const front = (cx - p.x) * fx + (cz - p.z) * fz;
-      if (front < -1.2 && dPlayer > 2.0) { origin.addScaledVector(dir, hit.dist + 0.08); continue; }
-      this.aimHit = hit; break;
+      // Blocks high overhead stay mineable even when they sit slightly behind the player.
+      const overhead = (hit.y + 0.5) > p.y + 2.4;
+      if (!overhead && front < -1.2 && dPlayer > 2.0) { origin.addScaledVector(dir, hit.dist + 0.08); continue; }
+      return hit;
     }
-    // pick a mob under the reticle (for labels, attacks and sphere aiming)
+    return null;
+  }
+
+  /** True when the pack can mine this block. */
+  private isMineable(def: BlockDef | undefined): boolean {
+    return !!def && def.id !== 0 && Number.isFinite(def.hardness) && this.canMineWithPack(def);
+  }
+
+  private aimBlockUsable(): boolean {
+    const hit = this.aimHit;
+    return !!hit && this.isMineable(BLOCKS[hit.id]);
+  }
+
+  /** True when the line from the camera reaches this block before any other solid block. */
+  private mineLineClear(cam: THREE.Vector3, dir: THREE.Vector3, dist: number, tx: number, ty: number, tz: number): boolean {
+    if (!this.world) return false;
+    const origin = _vOrigin.copy(cam);
+    for (let tries = 0; tries < 6; tries++) {
+      const hit = this.world.raycast(origin, dir, dist);
+      if (!hit) return false;
+      if (hit.id === B.WATER || hit.id === B.LAVA) { origin.addScaledVector(dir, hit.dist + 0.08); continue; }
+      return hit.x === tx && hit.y === ty && hit.z === tz;
+    }
+    return false;
+  }
+
+  /**
+   * Touch MINE aim help: find the reachable block the pack can mine that is
+   * closest to the crosshair, turn the camera onto it and return its hit.
+   */
+  private touchMineSnap(): VoxelHit | null {
+    if (!this.world || !this.state) return null;
+    const p = this.state.player;
+    const now = performance.now();
+    if (now < this.mineSnapAt) return null;
+    this.mineSnapAt = now + 90;
+    const fwd = this.camera.getWorldDirection(_vDir);
+    const cam = this.camera.position;
+    const minDot = Math.cos(MINE_SNAP_CONE);
+    const chestY = p.y + 1;
+    const anchorY = p.y + CAM_ANCHOR_Y;
+    const cy = anchorY + CAM_DIST * Math.sin(CAM_MIN_ORBIT_PITCH);
+    const orbitR = CAM_DIST * Math.cos(CAM_MIN_ORBIT_PITCH);
+    const fx = -Math.sin(p.camYaw), fz = -Math.cos(p.camYaw);
+    const reach = 7.25;
+    let bestX = -1, bestY = 0, bestZ = 0, bestScore = Infinity, bestYaw = p.camYaw, bestPitch = 0;
+    const x0 = Math.max(0, Math.floor(p.x - reach)), x1 = Math.min(WORLD_SIZE - 1, Math.floor(p.x + reach));
+    const z0 = Math.max(0, Math.floor(p.z - reach)), z1 = Math.min(WORLD_SIZE - 1, Math.floor(p.z + reach));
+    const y0 = Math.max(1, Math.floor(chestY - reach)), y1 = Math.min(WORLD_HEIGHT - 1, Math.floor(chestY + reach));
+    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const id = this.world.getBlock(x, y, z);
+      if (id === B.AIR) continue;
+      const def = BLOCKS[id];
+      if (!def || def.liquid) continue;
+      const bx = x + 0.5, by = y + 0.5, bz = z + 0.5;
+      const dPlayer = Math.hypot(bx - p.x, by - chestY, bz - p.z);
+      if (dPlayer > reach) continue;
+      // Same facing rule as castBlockAim: skip blocks behind the player, except high overhead ones.
+      if (by <= p.y + 2.4 && (bx - p.x) * fx + (bz - p.z) * fz < -1.2 && dPlayer > 2.0) continue;
+      const tx = bx - cam.x, ty = by - cam.y, tz = bz - cam.z;
+      const dCam = Math.hypot(tx, ty, tz);
+      if (dCam < 0.6) continue;
+      const dot = (tx * fwd.x + ty * fwd.y + tz * fwd.z) / dCam;
+      if (dot < minDot) continue;
+      const score = Math.acos(Math.min(1, dot)) + dPlayer * 0.01;
+      if (score >= bestScore) continue;
+      _vSnapTo.set(tx / dCam, ty / dCam, tz / dCam);
+      if (!this.mineLineClear(cam, _vSnapTo, dCam, x, y, z) || !this.isMineable(def)) continue;
+      // Aim from the opposite side of the player. Skip blocks that would swing the view too far.
+      const ax = bx - p.x, az = bz - p.z;
+      const flat = Math.hypot(ax, az);
+      const dy = by - anchorY;
+      const levelPitch = -Math.atan2(by - cy, flat + orbitR);
+      const wantYaw = flat > 1e-4 ? Math.atan2(-ax, -az) : p.camYaw;
+      // Looking level or up keeps the shoulder-height camera; looking down puts the camera behind the view line.
+      const wantPitch = clamp(levelPitch > CAM_MIN_ORBIT_PITCH ? -Math.asin(clamp(dy / (Math.hypot(flat, dy) || 1), -1, 1)) : levelPitch, -0.95, 1.18);
+      const yawTurn = Math.abs(Math.atan2(Math.sin(wantYaw - p.camYaw), Math.cos(wantYaw - p.camYaw)));
+      if (yawTurn > MINE_SNAP_MAX_YAW || Math.abs(wantPitch - p.camPitch) > MINE_SNAP_MAX_PITCH) continue;
+      bestScore = score; bestX = x; bestY = y; bestZ = z; bestYaw = wantYaw; bestPitch = wantPitch;
+    }
+    if (bestX < 0) return null;
+    const oldYaw = p.camYaw, oldPitch = p.camPitch;
+    const bx = bestX + 0.5, by = bestY + 0.5, bz = bestZ + 0.5;
+    p.camYaw = bestYaw;
+    p.camPitch = bestPitch;
+    this.updateCamera(0);
+    // If a wall shortened the camera arm, refine from the real camera position.
+    for (let i = 0; i < 2; i++) {
+      const c = this.camera.position;
+      const dx = bx - c.x, ddy = by - c.y, dz = bz - c.z;
+      const len = Math.hypot(dx, ddy, dz) || 1;
+      p.camYaw = Math.atan2(-dx, -dz);
+      p.camPitch = clamp(-Math.asin(clamp(ddy / len, -1, 1)), -0.95, 1.18);
+      this.updateCamera(0);
+    }
+    const yawTurn = Math.abs(Math.atan2(Math.sin(p.camYaw - oldYaw), Math.cos(p.camYaw - oldYaw)));
+    const pitchTurn = Math.abs(p.camPitch - oldPitch);
+    const hit = yawTurn <= MINE_SNAP_MAX_YAW + 0.02 && pitchTurn <= MINE_SNAP_MAX_PITCH + 0.02 ? this.castBlockAim() : null;
+    if (hit && hit.x === bestX && hit.y === bestY && hit.z === bestZ) return hit;
+    // The block cannot be aimed gently (for example, too steep or behind camera clipping). Put the view back.
+    p.camYaw = oldYaw; p.camPitch = oldPitch;
+    this.updateCamera(0);
+    return null;
+  }
+
+  private updateAim(): void {
+    if (!this.world || !this.state) return;
+    this.aimHit = this.castBlockAim(); this.aimMob = null;
+    // While touch MINE is held, help the crosshair onto a nearby block the pack can mine.
+    // A look swipe pauses the help so it never fights the player's finger.
+    const mineFocus = this.input.mine && !this.placing;
+    if (mineFocus && !this.touchLookActive && !this.mineSnapSuppressed && !this.aimBlockUsable()) {
+      const snapped = this.touchMineSnap();
+      if (snapped) this.aimHit = snapped;
+    }
+    const blockHit = this.aimHit;
+    const p = this.state.player;
+    const dir = this.camera.getWorldDirection(_vDir);
+    // pick a mob under the reticle (for labels, attacks and sphere aiming); holding MINE stays focused on blocks
     let bestDot = 0; let bestMob: Mob | null = null;
-    for (const m of [...this.wildMobs, ...this.zombies, ...this.npcs]) {
+    if (!mineFocus) for (const m of [...this.wildMobs, ...this.zombies, ...this.npcs]) {
       if (m.state === 'capturing') continue;
       const vx = m.x - this.camera.position.x, vy = (m.y + m.height * 0.52 + m.model.hover) - this.camera.position.y, vz = m.z - this.camera.position.z;
       const d = Math.hypot(vx, vy, vz);
@@ -1163,7 +1316,7 @@ export class Game {
       const dot = (vx * dir.x + vy * dir.y + vz * dir.z) / d;
       const need = d < 7 ? 0.925 : d < 16 ? 0.968 : 0.98;
       if (dot < need) continue;
-      if (this.aimHit && this.aimHit.dist < d - 1.2) continue;
+      if (blockHit && blockHit.dist < d - 1.2) continue;
       const bonus = m.kind === 'zombie' || m.kind === 'npc' ? 0.012 : 0;
       if (dot + bonus > bestDot) { bestDot = dot + bonus; bestMob = m; }
     }
@@ -1183,22 +1336,25 @@ export class Game {
       if (d < nearBagD && Math.abs(b.y - p.y) < 3.2) { nearBagD = d; nearBag = b; }
     }
     this.nearestLoot = nearBag;
-    // nearest villager or trader to talk / trade with
+    // nearest villager, trader or recruited human to talk / trade with
     let nearNpc: Mob | null = null; let nearNpcD = 3.8;
     for (const n of this.npcs) {
-      if (n.faction !== 'village' || n.hp <= 0) continue;
+      if ((n.faction !== 'village' && n.faction !== 'recruited') || n.hp <= 0) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
       if (d < nearNpcD && Math.abs(n.y - p.y) < 3.2) { nearNpcD = d; nearNpc = n; }
     }
     this.nearestNpc = nearNpc;
-    // target box + labels
-    if (!this.placing && this.aimHit && !this.aimMob) {
-      this.targetBox.visible = true;
-      this.targetBox.position.set(this.aimHit.x + 0.5, this.aimHit.y + 0.5, this.aimHit.z + 0.5);
-    } else this.targetBox.visible = false;
+    // target block outline, highlight fill and labels
+    if (!this.placing && blockHit && !this.aimMob) {
+      const hx = blockHit.x + 0.5, hy = blockHit.y + 0.5, hz = blockHit.z + 0.5;
+      this.targetBox.visible = true; this.targetBox.position.set(hx, hy, hz);
+      this.targetFill.visible = true; this.targetFill.position.set(hx, hy, hz);
+      const aimedDef = BLOCKS[blockHit.id];
+      this.setTargetHighlightColor(!!aimedDef && this.canMineWithPack(aimedDef));
+    } else {
+      this.targetBox.visible = false; this.targetFill.visible = false;
+    }
     let label = '';
-    const active = this.activeItem();
-    const tool = active ? ITEMS[active]?.tool : undefined;
     if (this.placing) {
       const afford = parseCost(this.placing.entry.cost, this.state.inv).ok;
       label = `${this.placing.entry.name} — ${!afford ? 'Missing materials' : this.placing.valid ? 'Ready to place' : 'Cannot place here'}`;
@@ -1208,13 +1364,13 @@ export class Game {
       const stars = m.boss ? '★ BOSS · ' : '';
       const temper = m.kind === 'wildpal' && m.temper ? ` · ${TEMPER_LABELS[m.temper]}` : '';
       label = `${stars}${m.name}  Lv.${m.level}  HP ${Math.ceil(m.hp)}/${m.maxHp}  [${m.elements.map(e => ELEMENT_NAMES[e]).join('/')}]${rarity ? ' · ' + rarity : ''}${temper}`;
-    } else if (this.aimHit) {
-      const def = BLOCKS[this.aimHit.id];
-      const key = `${this.aimHit.x},${this.aimHit.y},${this.aimHit.z}`;
+    } else if (blockHit) {
+      const def = BLOCKS[blockHit.id];
+      const key = `${blockHit.x},${blockHit.y},${blockHit.z}`;
       const pct = this.mining.key === key ? ` · ${Math.round(this.mining.progress * 100)}%` : '';
       let need = '';
-      if (def.tier > 0 && (!tool || tool.tier < def.tier)) need = ` · Needs ${TOOL_TIER_NAMES[def.tier] || 'stronger'} ${def.tool === 'axe' ? 'axe' : def.tool === 'shovel' ? 'shovel' : 'pickaxe'}`;
-      const dep = World.oreToDeposit(this.aimHit.id);
+      if (def.tier > 0 && !this.canMineWithPack(def)) need = ` · Needs ${TOOL_TIER_NAMES[def.tier] || 'stronger'} ${def.tool === 'axe' ? 'axe' : def.tool === 'shovel' ? 'shovel' : 'pickaxe'}`;
+      const dep = World.oreToDeposit(blockHit.id);
       const depTxt = dep ? ` · ${dep} deposit clue` : '';
       label = `${def.name}${pct}${need}${depTxt}`;
     }
@@ -1230,7 +1386,7 @@ export class Game {
     } else if (this.placing) {
       prompt = this.isTouch ? `PLACE: build  ·  ROTATE  ·  B/CANCEL to stop` : `Left click / Right click: build  ·  R: rotate  ·  B or Esc: cancel`;
     } else if (nearNpc) {
-      const verb = nearNpc.npcType?.startsWith('trader') ? 'Trade with' : 'Talk to';
+      const verb = nearNpc.faction === 'recruited' ? 'Trade with' : nearNpc.npcType?.startsWith('trader') ? 'Trade with' : 'Talk to';
       prompt = `${this.isTouch ? 'INTERACT' : 'E'} · ${verb} ${nearNpc.name}`;
     } else if (this.nearestLoot) {
       prompt = `${this.isTouch ? 'INTERACT' : 'E'} · Open ${this.nearestLoot.death ? 'death bag' : 'loot bag'}`;
@@ -1246,6 +1402,10 @@ export class Game {
     if (type === 'palbox') return 'Open';
     if (type === 'loot_cache') return 'Search';
     if (type === 'storage_chest') return 'Open';
+    if (ECON.econIsChestType(type)) return 'Open';
+    if (type === 'market_stall') return 'Market';
+    if (type === 'trade_post') return 'Trade routes';
+    if (ECON.econIsPieceType(type) || type === 'prefab_cottage' || type === 'prefab_tower') return 'Manage';
     if (type === 'bed') return 'Rest in';
     if (type === 'farm_plot') return 'Tend';
     if (STRUCTURE_DEFS[type]?.station && type !== 'workbench') return 'Craft at';
@@ -1258,19 +1418,86 @@ export class Game {
 
   private updateActionInput(dt: number): void {
     this.heroAtkCd = Math.max(0, this.heroAtkCd - dt);
-    if (this.placing) { this.mining.progress = 0; this.mining.key = ''; return; }
+    if (this.placing) { this.mining.progress = 0; this.mining.key = ''; this.ui.setMiningRing(0, false); return; }
     const active = this.activeItem();
     const tool = active ? ITEMS[active]?.tool : undefined;
     let mineHold = this.input.mine;
     let attackInput = this.input.attack;
     if (this.input.primary) {
-      if (tool && ['sword', 'hammer', 'bow', 'crossbow'].includes(tool.kind)) attackInput = true;
+      const weapon = !!(tool && ['sword', 'hammer', 'bow', 'crossbow'].includes(tool.kind));
+      // A weapon swings at a mob or empty air; when a block is under the crosshair, left click mines it with the best pack tool.
+      if (weapon && (this.aimMob || !this.aimHit || this.nearestMeleeMob(3.1))) attackInput = true;
       else if (this.nearestMeleeMob(3.1)) attackInput = true;
       else mineHold = true;
     }
     if (attackInput) this.heroAttack();
     if (mineHold) this.mineTick(dt);
     else { this.mining.progress = 0; this.mining.key = ''; }
+    this.updateMiningRing();
+  }
+
+  /** Effective mining speed; null means the tool cannot mine this block at all. */
+  private blockMineSpeed(def: BlockDef, tool: ToolDef | undefined): number | null {
+    if (!Number.isFinite(def.hardness)) return null;
+    if (def.tier > 0 && (!tool || tool.tier < def.tier)) return null;
+    if (def.tool === 'hand') return tool ? Math.max(1.0, tool.speed * 0.85) : 1.0;
+    if (tool && tool.kind === def.tool) return tool.speed;
+    return 0.55;
+  }
+
+  /** Best tool for this block from the whole pack, including tools not on the hotbar. */
+  private bestToolForBlock(def: BlockDef): { id: string; speed: number } | null {
+    let bestId = '', bestScore = -1, bestSpeed = 0;
+    for (const id of Object.keys(this.state.inv)) {
+      if ((this.state.inv[id] || 0) <= 0) continue;
+      const t = ITEMS[id]?.tool;
+      if (!t || this.durabilityOf(id) <= 0) continue;
+      const speed = this.blockMineSpeed(def, t);
+      if (speed === null) continue;
+      const score = speed + (t.kind === def.tool ? 0.001 : 0);
+      if (score > bestScore) { bestScore = score; bestId = id; bestSpeed = speed; }
+    }
+    return bestId ? { id: bestId, speed: bestSpeed } : null;
+  }
+
+  private canMineWithPack(def: BlockDef): boolean {
+    const active = this.activeItem();
+    return this.blockMineSpeed(def, active ? ITEMS[active]?.tool : undefined) !== null || this.bestToolForBlock(def) !== null;
+  }
+
+  /** Selects a pack tool, adding it to the hotbar (or replacing a weaker same-kind tool slot) when needed. */
+  private selectToolFromPack(id: string): void {
+    if (!this.state || (this.state.inv[id] || 0) <= 0) return;
+    const hb = this.state.hotbar;
+    let idx = hb.indexOf(id);
+    if (idx < 0) {
+      this.autoHotbar(id);
+      idx = hb.indexOf(id);
+      if (idx < 0) idx = this.groupSlotFor(id);
+      if (idx < 0) { const empty = hb.findIndex(x => x === null); idx = empty >= 0 ? empty : this.state.selectedSlot; }
+      hb[idx] = id;
+    }
+    this.markSeen(id);
+    if (this.state.selectedSlot !== idx) this.selectHotbar(idx);
+    this.ui.refreshHotbar();
+  }
+
+  private setTargetHighlightColor(canMine: boolean): void {
+    const color = canMine ? '#ffe37a' : '#ff7f86';
+    if (this.targetColor === color) return;
+    this.targetColor = color;
+    (this.targetBox.material as THREE.LineBasicMaterial).color.set(color);
+    (this.targetFill.material as THREE.MeshBasicMaterial).color.set(color);
+  }
+
+  private updateMiningRing(): void {
+    const hit = this.aimHit;
+    if (!hit || this.aimMob || this.placing) { this.ui.setMiningRing(0, false); return; }
+    const def = BLOCKS[hit.id];
+    if (!def || def.id === 0) { this.ui.setMiningRing(0, false); return; }
+    const key = `${hit.x},${hit.y},${hit.z}`;
+    const p = this.mining.key === key ? this.mining.progress : 0;
+    this.ui.setMiningRing(p, true, !this.canMineWithPack(def));
   }
 
   private nearestMeleeMob(range: number): Mob | null {
@@ -1298,15 +1525,17 @@ export class Game {
     if (!def || def.id === 0) return;
     if (def.hardness === Infinity) { this.throttledToast('Bedrock is indestructible.', 'bedrock'); return; }
     const active = this.activeItem();
-    const tool = active ? ITEMS[active]?.tool : undefined;
-    if (def.tier > 0 && (!tool || tool.tier < def.tier)) {
+    let speed = this.blockMineSpeed(def, active ? ITEMS[active]?.tool : undefined);
+    const best = this.bestToolForBlock(def);
+    if (best && best.id !== active && (speed === null || best.speed > speed + 0.05)) {
+      this.selectToolFromPack(best.id);
+      speed = this.blockMineSpeed(def, ITEMS[best.id]?.tool);
+      this.throttledToast(`Auto-selected ${ITEMS[best.id].name}.`, 'autotool', 1800, 'info');
+    }
+    if (speed === null) {
       this.throttledToast(`Needs a ${TOOL_TIER_NAMES[def.tier] || 'stronger'} ${def.tool === 'axe' ? 'axe' : def.tool === 'shovel' ? 'shovel' : 'pickaxe'}.`, 'toolreq');
       return;
     }
-    let speed: number;
-    if (def.tool === 'hand') speed = tool ? Math.max(1.0, tool.speed * 0.85) : 1.0;
-    else if (tool && tool.kind === def.tool) speed = tool.speed;
-    else speed = 0.55;
     this.mining.progress += dt * speed / def.hardness;
     this.mining.hitSoundT -= dt; this.mining.particleT -= dt;
     if (this.mining.hitSoundT <= 0) {
@@ -1491,7 +1720,9 @@ export class Game {
       } else baseId = this.assignBaseFor(pl.tx, pl.tz, pl.ty);
       const data: StructureData = { id: uid(), type: pl.id, x: pl.tx, y: pl.ty, z: pl.tz, rot: pl.rot, baseId };
       if (pl.id === 'farm_plot') { data.planted = false; data.crop = 0; data.cropKey = FARM_CROPS[0].key; data.progress = 0; }
-      if (pl.id === 'storage_chest') data.timers = {};
+      if (pl.id === 'storage_chest' || ECON.econIsChestType(pl.id)) data.timers = {};
+      if (pl.id === 'market_stall' || pl.id === 'trade_post') { data.stock = {}; data.timers = {}; data.status = pl.id === 'trade_post' ? 'No trade route' : 'Stock goods and assign a human merchant'; }
+      if (ECON.econIsPieceType(pl.id)) this.unlock('building_piece');
       if (isMineType(pl.id)) {
         const info = MINE_INFO[pl.id];
         const base = baseId ? this.state.bases.find(b => b.id === baseId) : undefined;
@@ -1796,7 +2027,7 @@ export class Game {
   // ---- Storage chests ---------------------------------------------------------
   chestDeposit(chestId: string, item: string, qty: number): void {
     const s = this.structs.get(chestId); const def = ITEMS[item];
-    if (!s || s.data.type !== 'storage_chest' || !def) return;
+    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type)) || !def) return;
     const have = this.state.inv[item] || 0;
     if (have <= 0) return;
     const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
@@ -1812,7 +2043,7 @@ export class Game {
 
   chestDepositMaterials(chestId: string): void {
     const s = this.structs.get(chestId);
-    if (!s || s.data.type !== 'storage_chest') return;
+    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type))) return;
     let moved = 0, kinds = 0;
     for (const [id, n] of Object.entries({ ...this.state.inv })) {
       const d = ITEMS[id];
@@ -1830,7 +2061,7 @@ export class Game {
 
   chestWithdraw(chestId: string, item: string, all = false): void {
     const s = this.structs.get(chestId);
-    if (!s || s.data.type !== 'storage_chest' || !s.data.stock) return;
+    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type)) || !s.data.stock) return;
     const keys = all ? Object.keys(s.data.stock) : [item];
     const got: string[] = []; let rarity = 0; let full = false;
     for (const k of keys) {
@@ -1922,6 +2153,8 @@ export class Game {
     const def = ITEMS[id];
     if (!def || (this.state.inv[id] || 0) <= 0) return;
     this.markSeen(id);
+    if (id === 'recruit_net' || id === 'master_net') { ECON.econThrowNet(this, id); return; }
+    if (id.startsWith('jewel_')) { ECON.wearJewelry(this, id); return; }
     if (def.saddle) {
       this.throttledToast('Saddles are equipped automatically when you ride a compatible Pal. Keep it in your bag, make the Pal your companion, then press F (or Pals → Ride).', 'saddleinfo', 2400, 'info');
       return;
@@ -1950,10 +2183,13 @@ export class Game {
     const id = this.activeItem();
     if (!id) return;
     const def = ITEMS[id];
-    if (def?.food || def?.armor) this.useItem(id);
+    if (def?.food || def?.armor || id === 'recruit_net' || id === 'master_net' || id.startsWith('jewel_')) this.useItem(id);
   }
 
   private updateHeldTool(): void {
+    const jw = !!this.state?.equipment?.jewelry;
+    if (this.playerModel.extra?.jewelry) this.playerModel.extra.jewelry.visible = jw;
+    if (this.playerModel.extra?.ring) this.playerModel.extra.ring.visible = jw;
     const id = this.activeItem();
     const def = id ? ITEMS[id] : null;
     const show = !!(def && (def.tool || def.category === 'sphere'));
@@ -2039,7 +2275,12 @@ export class Game {
     const r = RECIPE_MAP[recipeId];
     if (!r) return;
     const def = ITEMS[r.out.item];
-    this.addItem(r.out.item, r.out.count, false);
+    if (r.out.item === 'gold_coin') {
+      // Minted coins go straight into the gold purse so they can be spent at once.
+      this.state.gold += r.out.count;
+      this.state.stats.goldEarned += r.out.count;
+      this.ui.pickup(`+${r.out.count} gold coins minted`);
+    } else this.addItem(r.out.item, r.out.count, false);
     if (def?.tool) this.state.durability[r.out.item] = def.tool.durability;
     this.unlock(r.out.item); this.unlock('crafted'); this.unlock(r.cat.toLowerCase());
     if (r.out.item.endsWith('_ingot') || r.out.item === 'pal_alloy') this.unlock('smelted_ingot');
@@ -2063,6 +2304,7 @@ export class Game {
   // -------------------------------------------------------------------------
   quickRightClick(): void {
     const id = this.activeItem();
+    if (id === 'recruit_net' || id === 'master_net' || (id && id.startsWith('jewel_'))) { this.useItem(id); return; }
     if (id && ITEMS[id]?.placeBlock !== undefined) { this.quickPlaceSelected(); return; }
     this.interact();
   }
@@ -2097,7 +2339,9 @@ export class Game {
     const type = s.data.type;
     if (isMineType(type)) { this.audio.door(); this.ui.openPanel('mine', { mineId: s.data.id }); return; }
     if (type === 'loot_cache') { this.openLoot(s); return; }
-    if (type === 'storage_chest') { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
+    if (type === 'storage_chest' || ECON.econIsChestType(type)) { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
+    if (type === 'market_stall' || type === 'trade_post') { this.audio.door(); this.ui.openPanel('market', { stallId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
+    if (ECON.econIsPieceType(type) || type === 'prefab_cottage' || type === 'prefab_tower') { this.audio.door(); this.ui.openPanel('builder', { structId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'farm_plot') { this.audio.door(); this.ui.openPanel('farm', { farmId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'bed') { this.sleepInBed(s); return; }
     if (BREED_FACILITIES[type] || INCUBATOR_TYPES.includes(type)) { this.audio.door(); this.ui.openPanel('pals', { tab: 'breed', baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
@@ -2585,6 +2829,7 @@ export class Game {
     registerHybridSpecies(res.species);
     this.state.hybrids[res.species.id] = res.species;
     const sp = res.species;
+    const dexReg = PALDEX.paldexBred(this.state, sp, { parents: [a.speciesId, b.speciesId], traits: res.traits, eggMove: res.eggMove, mutations: res.mutations, facility: s.data.type });
     const egg: EggData = {
       id: uid(), speciesId: sp.id, elements: res.elements, traits: res.traits,
       level: Math.max(1, Math.floor(((a.level + b.level) / 2) * 0.8) + 1),
@@ -2597,7 +2842,7 @@ export class Game {
     s.data.status = `Laid egg: ${sp.name} (Gen ${res.generation})`;
     this.audio.palCry(sp.elements[0]); this.audio.levelUp();
     const mut = res.mutations.length ? ` Mutation: ${res.mutations.map(m => MUTATION_BY_ID[m]?.name || m).join(', ')}.` : '';
-    this.ui.toast(`${sp.name} egg laid (Gen ${res.generation} hybrid from ${this.palDisplayName(a)} + ${this.palDisplayName(b)}).${mut} Place it in the incubator to hatch.`, 'good');
+    this.ui.toast(`${sp.name} egg laid (Gen ${res.generation} hybrid from ${this.palDisplayName(a)} + ${this.palDisplayName(b)}).${mut} Paldex #${String(sp.num).padStart(4, '0')}${dexReg.isNewHybrid || dexReg.isNewDiscovery ? ' · NEW PALDEX ENTRY!' : ''} Place it in the incubator to hatch.`, 'good');
     this.addXp(20);
     this.ui.refreshIfOpen();
   }
@@ -2622,6 +2867,7 @@ export class Game {
     this.state.stats.hatches++;
     const first = !((this.state.codex[sp.id]?.caught || 0) > 0);
     this.state.codex[sp.id] = { seen: true, caught: (this.state.codex[sp.id]?.caught || 0) + 1 };
+    PALDEX.paldexRegister(this.state, sp, 'hatched');
     this.unlock('hatched');
     const tp = sp.hybrid ? 2 : 0; if (tp) this.addTechPoints(tp, true);
     this.addXp(50);
@@ -2639,6 +2885,22 @@ export class Game {
     if (m.captureMesh) { m.captureMesh.removeFromParent(); m.captureMesh = undefined; }
     m.group.removeFromParent();
     if (this.activeBoss === m) { this.activeBoss = null; this.ui.setBoss(null); }
+  }
+
+  /** Spawns a persistent recruited human worker at the given position. */
+  spawnRecruitedMob(h: HumanWorker, x: number, y: number, z: number): Mob {
+    const model = buildHumanModel('recruit_' + (h.look || 'villager_a'));
+    model.root.position.set(x, y, z);
+    this.scene.add(model.root);
+    const m: Mob = {
+      uid: `recruit_${h.id}`, kind: 'npc', npcType: 'recruited', faction: 'recruited', humanId: h.id,
+      name: h.name, level: h.level, hp: h.hp, maxHp: h.maxHp, atk: 6, def: 3, spd: 2.45, workSpeed: 1, elements: ['neutral'], traits: [...(h.traits || [])],
+      x, y, z, yaw: Math.random() * Math.PI * 2, group: model.root, model, height: model.height, state: 'idle', stateTimer: 0, attackCd: 0, thinkTimer: Math.random() * 2,
+      homeX: x, homeZ: z, targetX: x, targetZ: z, moveX: 0, moveZ: 0, aggro: false, aggroUntil: 0, boss: false, rarity: 0, baseId: h.baseId,
+      jobOverride: h.job || 'auto', workStuck: 0, combatUntil: 0, knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: false, idleTimer: 0, splash: 0,
+    };
+    this.npcs.push(m);
+    return m;
   }
 
   private surfaceSpawnPoint(x: number, z: number): number | null {
@@ -2738,6 +3000,7 @@ export class Game {
       this.wildMobs.push(m);
       const cd = this.state.codex[sp.id];
       this.state.codex[sp.id] = { seen: true, caught: cd?.caught || 0 };
+      PALDEX.paldexSee(this.state, sp);
       if (boss && !opts.quiet && !opts.eventTag) { this.activeBoss = m; this.ui.toast(`A powerful ${m.name} Lv.${level} appeared! Weaken it and use a strong sphere, or defeat it for a Monster Core.`, 'info'); }
       return m;
     }
@@ -2925,6 +3188,7 @@ export class Game {
     if (this.mode !== 'playing' || this.ui.modalOpen) return;
     const inv = this.state.inv;
     const selected = this.activeItem();
+    if (selected === 'recruit_net' || selected === 'master_net') { ECON.econThrowNet(this, selected); return; }
     const order = ['legendary_sphere', 'elite_sphere', 'advanced_sphere', 'improved_sphere', 'basic_sphere'];
     let sphereId: string | null = null;
     if (selected && ITEMS[selected]?.sphere && (inv[selected] || 0) > 0) sphereId = selected;
@@ -3019,6 +3283,7 @@ export class Game {
       const cd = this.state.codex[sp.id];
       const firstCatch = !((cd?.caught || 0) > 0);
       this.state.codex[sp.id] = { seen: true, caught: (cd?.caught || 0) + 1 };
+      PALDEX.paldexCaught(this.state, sp);
       if (firstCatch) this.addTechPoints(sp.hybrid ? 2 : 1, true);
       this.state.stats.captures++;
       this.unlock('captured');
@@ -4337,10 +4602,19 @@ export class Game {
     t.gold = def.gold + Math.min(600, Math.floor(this.dayNumber * 12));
     EXR.onTraderRefresh(this, traderId, t);
   }
-  tradePriceBuy(kind: TraderKind, item: string, traderId = ''): number { return EXR.tradePriceBuyExt(this, kind, item, traderId); }
-  tradePriceSell(kind: TraderKind, item: string, traderId = ''): number { return EXR.tradePriceSellExt(this, kind, item, traderId); }
+  tradePriceBuy(kind: TraderKind, item: string, traderId = ''): number {
+    return Math.max(1, Math.round(EXR.tradePriceBuyExt(this, kind, item, traderId) * ECON.econBuyMul(this, kind, item)));
+  }
+  tradePriceSell(kind: TraderKind, item: string, traderId = ''): number {
+    return Math.max(1, Math.round(EXR.tradePriceSellExt(this, kind, item, traderId) * ECON.econSellMul(this, kind, item)));
+  }
 
   interactNpc(npc: Mob): void {
+    if (npc.faction === 'recruited' && npc.humanId) {
+      this.audio.door();
+      this.ui.openPanel('human_trade', { humanId: npc.humanId, baseId: npc.baseId });
+      return;
+    }
     if (npc.npcType?.startsWith('trader_') && npc.traderId) {
       this.ensureTrader(npc.traderId, npc.npcType.slice(7) as TraderKind);
       EXR.onTraderOpen(this, npc.traderId, npc.npcType.slice(7) as TraderKind);
@@ -4390,6 +4664,7 @@ export class Game {
     }
     this.spendGold(price); t.stock[item]--; t.gold += price;
     this.state.stats.trades++; this.unlock('traded');
+    if (!item.startsWith('blueprint_')) ECON.econOnBuy(this, item, 1);
     if (item.startsWith('blueprint_')) {
       EXR.buyBlueprint(this, item);
       EXR.addRep(this, EXR.traderPoiId(traderId), 2, true);
@@ -4417,6 +4692,7 @@ export class Game {
     this.syncHotbarEmpty();
     t.gold -= price * qty;
     this.addGold(price * qty, false);
+    ECON.econOnSell(this, item, qty);
     EXR.addRep(this, EXR.traderPoiId(traderId), Math.min(3, Math.ceil(qty / 4)), true);
     this.state.stats.trades++; this.unlock('traded'); this.audio.pickup();
     this.ui.pickup(`Sold ${qty} ${itemName(item)} for ${price * qty} gold`);
@@ -4650,6 +4926,7 @@ export class Game {
     add('trader0', `trader_${st.trader}`, -3, 3, { traderId: `${poi.id}:t0`, role: 'trader', spot: 0 });
     const h = hashString(poi.id, 11);
     if (h > 0.4) add('trader1', h > 0.75 ? 'trader_general' : 'trader_mineral', -3, 4, { traderId: `${poi.id}:t1`, role: 'trader', spot: 1 });
+    if (st.trader === 'advanced' || h > 0.8) add('trader2', 'trader_jeweler', -3, 5, { traderId: `${poi.id}:t2`, role: 'trader', spot: 2 });
     // guards patrol the plaza
     const guards = 2 + (h > 0.55 ? 1 : 0);
     for (let i = 0; i < guards; i++) { const a = (i / 3) * Math.PI * 2 + h * 3; add(`guard${i}`, 'guard', Math.round(Math.cos(a) * 6), Math.round(Math.sin(a) * 6), { role: 'guard', spot: i + 1 }); }
@@ -4747,7 +5024,7 @@ export class Game {
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const n = this.npcs[i];
       const d = Math.hypot(n.x - p.x, n.z - p.z);
-      if ((d > 108 && !n.eventTag) || (n.eventTag && d > 150)) { this.removeMob(n); this.npcs.splice(i, 1); continue; }
+      if (n.faction !== 'recruited' && ((d > 108 && !n.eventTag) || (n.eventTag && d > 150))) { this.removeMob(n); this.npcs.splice(i, 1); continue; }
       this.updateNpc(n, dt, now);
     }
   }
@@ -4770,6 +5047,7 @@ export class Game {
   }
 
   private updateNpc(m: Mob, dt: number, now: number): void {
+    if (m.faction === 'recruited') return; // recruited workers are driven by econ-runtime
     m.splash = 0;
     if (m.stateTimer > 0) m.stateTimer -= dt;
     if (m.attackCd > 0) m.attackCd -= dt;
@@ -5519,6 +5797,7 @@ export class Game {
   /** Every button and list action in the interface goes through this method. */
   onUiAction(action: string, arg = ''): void {
     if (!this.state) return;
+    if (ECON.econUiAction(this, action, arg)) return;
     if (EXR.expansionUiAction(this, action, arg)) return;
     switch (action) {
       case 'craft': this.startCraft(arg); break;
@@ -5623,6 +5902,12 @@ export class Game {
     }
   }
 
+  /** Called by the touch controls when a look swipe starts or ends. */
+  setTouchLook(active: boolean): void {
+    this.touchLookActive = active;
+    if (active) this.mineSnapSuppressed = true;
+  }
+
   /** Touch buttons and joystick call this. Buttons that hold an input need a matching *_end call. */
   mobileAction(action: string): void {
     if (this.mode !== 'playing') return;
@@ -5642,7 +5927,7 @@ export class Game {
       case 'interact': if (!open) this.interact(); break;
       case 'attack': if (!open) { this.input.attack = true; this.heroAttack(); } break;
       case 'attack_end': this.input.attack = false; break;
-      case 'mine': if (!open) this.input.mine = true; break;
+      case 'mine': if (!open) { this.input.mine = true; this.mineSnapSuppressed = false; } break;
       case 'mine_end': this.input.mine = false; break;
       case 'throw': this.throwSphere(); break;
       case 'use': if (!open) { if (this.placing) this.rotatePlacing(); else this.quickUseSelected(); } break;
@@ -5663,6 +5948,7 @@ export class Game {
 // ---------------------------------------------------------------------------
 const _vDir = new THREE.Vector3();
 const _vOrigin = new THREE.Vector3();
+const _vSnapTo = new THREE.Vector3();
 const _fxGeo = new THREE.IcosahedronGeometry(0.085, 0);
 const _orbGeo = new THREE.IcosahedronGeometry(0.17, 1);
 const _fxMats = new Map<string, THREE.MeshBasicMaterial>();

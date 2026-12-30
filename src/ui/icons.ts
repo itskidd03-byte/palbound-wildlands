@@ -89,6 +89,16 @@ export function icon(shape: IconShape, c1: string, c2: string, cls = ''): string
       return S(`<path d="M16 2c5 7 10 11 10 18a10 10 0 0 1-20 0c0-7 5-11 10-18Z" fill="${c1}"/><path d="M11 19c0-3 2-6 5-9" fill="none" stroke="${c2}" stroke-width="2.4" stroke-linecap="round"/><circle cx="13" cy="23" r="2.2" fill="${c2}" opacity=".7"/>`);
     case 'star':
       return S(`<path d="M16 2l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1Z" fill="${c2}"/>`);
+    case 'ring':
+      return S(`<circle cx="16" cy="19" r="9" fill="none" stroke="${c1}" stroke-width="4.5"/><path d="M16 3l5 5-5 5-5-5Z" fill="${c2}"/><path d="M11 8h10" stroke="#fff" stroke-width="1.2" opacity=".7"/><circle cx="12" cy="17" r="1.6" fill="#fff" opacity=".55"/>`);
+    case 'necklace':
+      return S(`<path d="M6 5c1 12 5 17 10 17s9-5 10-17" fill="none" stroke="${c1}" stroke-width="3" stroke-linecap="round"/><path d="M16 20l5 5-5 6-5-6Z" fill="${c2}"/><path d="M16 22v7" stroke="#fff" stroke-width="1.1" opacity=".6"/><circle cx="10" cy="9" r="1.4" fill="${c1}"/><circle cx="22" cy="9" r="1.4" fill="${c1}"/>`);
+    case 'bracelet':
+      return S(`<ellipse cx="16" cy="16" rx="11" ry="7" fill="none" stroke="${c1}" stroke-width="4"/><circle cx="16" cy="9" r="4.2" fill="${c2}"/><circle cx="16" cy="9" r="1.6" fill="#fff" opacity=".7"/><circle cx="7" cy="19" r="1.5" fill="${c2}"/><circle cx="25" cy="19" r="1.5" fill="${c2}"/>`);
+    case 'earring':
+      return S(`<path d="M11 4c0 5 1 8 2 11M21 4c0 5-1 8-2 11" fill="none" stroke="${c1}" stroke-width="2.6" stroke-linecap="round"/><path d="M13 15l-4 8 5 6 5-6-4-8Z" fill="${c2}"/><path d="M13 15l3 14" stroke="#fff" stroke-width="1.1" opacity=".6"/><circle cx="13" cy="14" r="2.4" fill="${c1}"/><circle cx="19" cy="14" r="2.4" fill="${c1}"/>`);
+    case 'crown':
+      return S(`<path d="M4 11l5 6 7-11 7 11 5-6-3 15H7Z" fill="${c1}"/><path d="M7 20h18" stroke="${c2}" stroke-width="3"/><circle cx="16" cy="12" r="2.6" fill="${c2}"/><circle cx="8" cy="22" r="1.8" fill="${c2}"/><circle cx="16" cy="23" r="1.8" fill="${c2}"/><circle cx="24" cy="22" r="1.8" fill="${c2}"/>`);
     case 'machine':
     default:
       return S(`<rect x="4" y="8" width="24" height="19" rx="3" fill="${c1}"/><rect x="8" y="3" width="8" height="8" rx="2" fill="${c2}"/><circle cx="11" cy="19" r="3.2" fill="${c2}"/><path d="M17 16h7v2.5h-7zM17 21h7v2.5h-7z" fill="${dk}"/><path d="M20 8V3h5v5" fill="none" stroke="${c2}" stroke-width="2"/>`);

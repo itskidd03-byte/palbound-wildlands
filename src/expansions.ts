@@ -66,6 +66,7 @@ export const REP_BONUS_STOCK: Record<TraderKind, [string, number][]> = {
   pal_material: [['advanced_sphere', 1], ['medicine', 3]],
   general: [['improved_sphere', 1], ['cooked_meat', 4]],
   advanced: [['elite_sphere', 1], ['pal_alloy', 1]],
+  jeweler: [['master_net', 1], ['jewel_gold_ring_basic', 1], ['polished_diamond_fine', 1]],
 };
 
 // ---- Village quests --------------------------------------------------------------
@@ -173,6 +174,7 @@ export const ORDER_ITEMS: Record<TraderKind, string[]> = {
   pal_material: ['hide', 'fur', 'feather', 'claw', 'horn', 'scale', 'bone', 'elemental_organ', 'pal_essence'],
   general: ['berries', 'cooked_meat', 'vegetables', 'cloth', 'bandage', 'wheat'],
   advanced: ['steel_ingot', 'gold_ingot', 'pal_alloy', 'ancient_crystal', 'diamond', 'silver_ingot', 'monster_core'],
+  jeweler: ['jewel_gold_ring_basic', 'jewel_gold_necklace_basic', 'jewel_diamond_ring_fine', 'polished_ruby_rare', 'gold_bar', 'master_net'],
 };
 export function makeOrder(traderId: string, kind: TraderKind, cycle: number): TraderOrder | null {
   const pool = (ORDER_ITEMS[kind] || ORDER_ITEMS.general).filter(id => !!ITEMS[id] && (traderAccepts(kind, id) || kind === 'general'));

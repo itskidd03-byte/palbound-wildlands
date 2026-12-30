@@ -1,4 +1,5 @@
 import type { Cost, Element, IconShape, Job, ToolKind, Quality } from './types';
+import { ECON_ITEMS, ECON_RECIPES, ECON_STRUCTURES } from './econ-defs';
 
 // ---------------------------------------------------------------------------
 // Blocks, textures, items, recipes, structures and biomes
@@ -154,8 +155,8 @@ for (const [id, name, c1, c2] of [
   ['platinum_ore', 'Platinum Ore', '#66798c', '#d7f4ff'],
 ] as [string, string, string, string][]) item(id, name, 'rock', c1, c2, 99, 'resource');
 for (const [id, name, c1, c2] of [
-  ['diamond', 'Diamond', '#35d7e8', '#c8fbff'], ['emerald', 'Emerald', '#22b46b', '#9bffd0'],
-  ['ruby', 'Ruby', '#d73552', '#ff9aac'], ['sapphire', 'Sapphire', '#365ee0', '#a8c2ff'],
+  ['diamond', 'Raw Diamond', '#35d7e8', '#c8fbff'], ['emerald', 'Raw Emerald', '#22b46b', '#9bffd0'],
+  ['ruby', 'Raw Ruby', '#d73552', '#ff9aac'], ['sapphire', 'Raw Sapphire', '#365ee0', '#a8c2ff'],
   ['amethyst', 'Amethyst', '#8e55d9', '#e1b8ff'], ['ancient_crystal', 'Ancient Crystal', '#6f4dff', '#b9f6ff'],
 ] as [string, string, string, string][]) item(id, name, 'gem', c1, c2, 99, 'resource', { desc: 'A rare mineral prized by crafters and Pals.' });
 item('obsidian', 'Obsidian', 'cube', '#241c38', '#6a48b8', 99, 'block', { placeBlock: B.OBSIDIAN });
@@ -215,7 +216,7 @@ item('cloth', 'Cloth', 'cloth', '#e9e2d1', '#b8a88e', 99, 'resource');
 item('medicine', 'Medicine', 'potion', '#42c976', '#ff7a7a', 99, 'resource', { desc: 'Heals a Pal to full health from the Palbox.' });
 item('bandage', 'Bandage', 'potion', '#f2e7d5', '#e55f6a', 20, 'food', { food: { hunger: 0, heal: 30 }, desc: 'Use to restore 30 health.' });
 item('arrows', 'Arrows', 'arrow', '#d9c08a', '#bfe6ff', 999, 'misc');
-item('gold_coin', 'Gold Coin', 'core', '#ffd23c', '#fff3a8', 9999, 'misc', { desc: 'Currency of the Wildlands. Earn gold by trading, quests, events, dungeons and defeating bandits.' });
+item('gold_coin', 'Gold Coin', 'core', '#ffd23c', '#fff3a8', 9999, 'misc', { desc: 'Currency of the Wildlands. Mint gold ingots or gold bars into coins at the Minting Bench; minted coins go straight into your gold purse. Earn gold by trading, quests, events, dungeons and defeating bandits.' });
 // Pal spheres -------------------------------------------------------------------
 for (const [id, name, c1, c2, mult, tier] of [
   ['basic_sphere', 'Basic Pal Sphere', '#4aa8ff', '#d8f1ff', 1.0, 1],
@@ -285,6 +286,14 @@ item('blueprint_alloy', 'Blueprint: Alloy Workshop', 'core', '#b98cff', '#ffe6a8
 item('blueprint_spheres', 'Blueprint: Sphere Workshop', 'core', '#5bd6ff', '#ffe6a8', 1, 'misc', { desc: 'Sold by traveling merchants. Buy it to learn bulk Improved and Advanced Sphere recipes.' });
 item('colossus_crown', 'Cinderpeak Crown', 'star', '#ffcf5c', '#ff8a3c', 1, 'misc', { desc: 'Trophy from the Cinderpeak Colossus. Proof that you mastered the Wildlands.' });
 
+// Economy expansion items: processed wood / stone / metal pieces, building parts,
+// polished gemstones, jewelry, gold bars, crushed ore and recruitment gear.
+for (const seed of ECON_ITEMS) {
+  item(seed.id, seed.name, seed.shape as IconShape, seed.c1, seed.c2, seed.stack, seed.category as ItemDef['category'], {
+    desc: seed.desc, wood: seed.wood,
+  });
+}
+
 export const ITEMS: Record<string, ItemDef> = {};
 for (const it of ITEMS_LIST) ITEMS[it.id] = it;
 export const ITEM_IDS = Object.keys(ITEMS);
@@ -299,7 +308,8 @@ export function itemShape(id: string): IconShape { return ITEMS[id]?.shape || 'c
 // ---------------------------------------------------------------------------
 // Crafting recipes
 // ---------------------------------------------------------------------------
-export type StationType = 'hand' | 'workbench' | 'stone_cutter' | 'furnace' | 'smelter' | 'anvil' | 'sawmill' | 'cooking_station' | 'chemistry_station' | 'medicine_station' | 'pal_gear' | 'assembler';
+export type StationType = 'hand' | 'workbench' | 'stone_cutter' | 'furnace' | 'smelter' | 'anvil' | 'sawmill' | 'cooking_station' | 'chemistry_station' | 'medicine_station' | 'pal_gear' | 'assembler'
+  | 'wood_workshop' | 'masonry_station' | 'concrete_mixer' | 'ore_crusher' | 'foundry' | 'metalworking_bench' | 'mint' | 'gem_polisher' | 'jewelry_bench' | 'capture_station';
 export interface Recipe { id: string; out: { item: string; count: number }; cost: Cost[]; station: StationType; cat: string; xp: number; time: number; blueprint?: string }
 const RECIPES_LIST: Recipe[] = [];
 function recipe(id: string, out: string, count: number, cost: Cost[], station: StationType, cat: string, xp = 5, time = 0.7, blueprint?: string): void {
@@ -402,6 +412,10 @@ recipe('saddle_water', 'water_saddle', 1, [{ item: 'hide', count: 3 }, { item: '
 recipe('saddle_flying', 'flying_saddle', 1, [{ item: 'feather', count: 6 }, { item: 'flying_shard', count: 3 }, { item: 'cloth', count: 3 }, { item: 'hide', count: 2 }], 'pal_gear', 'Mount Gear', 40, 1.6);
 recipe('saddle_elemental', 'elemental_saddle', 1, [{ item: 'pal_alloy', count: 2 }, { item: 'elemental_organ', count: 2 }, { item: 'fire_shard', count: 2 }, { item: 'water_shard', count: 2 }], 'pal_gear', 'Mount Gear', 55, 1.8);
 recipe('saddle_hybrid', 'hybrid_saddle', 1, [{ item: 'pal_alloy', count: 3 }, { item: 'monster_core', count: 1 }, { item: 'pal_essence', count: 4 }, { item: 'legendary_ore', count: 1 }], 'pal_gear', 'Mount Gear', 70, 2.0);
+// Economy expansion recipes: wood, stone, metal, gold, gems, jewelry and recruitment.
+for (const r of ECON_RECIPES) {
+  RECIPES_LIST.push({ id: r.id, out: { item: r.out, count: r.count }, cost: r.cost, station: r.station as StationType, cat: r.cat, xp: r.xp, time: r.time });
+}
 export const RECIPES: Recipe[] = RECIPES_LIST;
 export const RECIPE_MAP: Record<string, Recipe> = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 
@@ -414,7 +428,7 @@ export interface StructureDef {
   shape: IconShape; c1: string; c2: string;
   work?: Job[]; radius?: number; height?: number; station?: StationType; cycle?: number; inputs?: Cost[]; outputs?: { item: string; count: number }[];
 }
-export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Breeding' | 'Automation' | 'Mining' | 'Defense' | 'Storage';
+export type BuildCategory = string;
 
 const sdef = (type: string, name: string, cat: BuildCategory, cost: Cost[], shape: IconShape, c1: string, c2: string, desc: string, extra: Partial<StructureDef> = {}): StructureDef => ({ type, name, cat, cost, shape, c1, c2, desc, ...extra });
 
@@ -468,9 +482,15 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('haul_track', 'Haul Cart Track', 'Mining', [{ item: 'planks', count: 8 }, { item: 'iron_ingot', count: 4 }, { item: 'copper_ingot', count: 2 }], 'machine', '#8b9199', '#ffd36a', 'Place within 7 blocks of a resource mine inside your base. The cart carries ore away: each linked track adds +50 mine storage and +25% mine speed (up to 2 tracks per mine).', {}),
   sdef('expedition_portal', 'Expedition Portal', 'Advanced', [{ item: 'stone_bricks', count: 12 }, { item: 'ancient_crystal', count: 4 }, { item: 'gold_ingot', count: 3 }, { item: 'iron_ingot', count: 6 }], 'crystal', '#9f8cff', '#5fe3ff', 'A rift portal inside your base. Interact to start a 3-room dungeon run from home: clear 3 waves for gold, gems and a rare Pal egg.', {}),
 ];
+// Economy expansion structures: processing stations, economy buildings, prefabs and every building piece.
+for (const s of ECON_STRUCTURES) {
+  STRUCTURE_LIST.push(sdef(s.type, s.name, s.cat as BuildCategory, s.cost, s.shape as IconShape, s.c1, s.c2, s.desc, {
+    station: s.station as StationType | undefined, work: s.work as Job[] | undefined,
+  }));
+}
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
-export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Breeding', 'Automation', 'Mining', 'Defense', 'Storage'];
+export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Oak', 'Pine', 'Birch', 'Jungle', 'Darkwood', 'Ancient', 'Stone', 'Cobblestone', 'Smooth Stone', 'Stone Bricks', 'Concrete', 'Marble', 'Slate', 'Metal', 'Copper', 'Iron', 'Silver', 'Gold', 'Steel', 'Platinum', 'Pal Alloy', 'Advanced', 'Luxury', 'Glass', 'Brick', 'Earth', 'Buildings', 'Decoration', 'Production', 'Economy', 'Crew', 'Pal', 'Farming', 'Breeding', 'Automation', 'Mining', 'Defense', 'Storage'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
   ['planks', B.PLANKS, 'Wood', 'Simple wooden planks for shelters and floors.', 'cube', '#b9884f', '#d9aa6a'],
   ['oak_log', B.OAK_LOG, 'Wood', 'A sturdy oak log block.', 'log', '#8a5a32', '#6b9d3f'], ['pine_log', B.PINE_LOG, 'Wood', 'A pine log block.', 'log', '#6e4a32', '#2f6b44'],

@@ -14,9 +14,8 @@ import {
 
 export interface BossInfo { name: string; level: number; hp: number; maxHp: number; kind: string }
 
-type PalTab = 'box' | 'base' | 'breed' | 'codex';
+type PalTab = 'box' | 'base' | 'breed' | 'paldex';
 type InvTab = 'items' | 'craft';
-type CodexFilter = 'all' | 'caught' | 'seen' | 'unknown';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -49,14 +48,23 @@ export class UI {
   activeVillageId: string | undefined;
   shareCode = '';
   shareError = '';
-  codexFilter: CodexFilter = 'all';
-  codexSel: string | null = null;
   settingsFrom = 'menu';
   menuWorld: WorldSettings = presetWorld('balanced');
   worldFrom: 'menu' | 'pause' | 'settings' = 'menu';
   activeFarmId: string | undefined;
+  activeHumanId: string | undefined;
+  activeStallId: string | undefined;
+  activeStructId: string | undefined;
+  crewTab = 'workers';
   techCat = 'all';
-  codexPage = 0;
+  // Paldex encyclopedia filters and selection
+  private paldexScrollDetail = false;
+  paldexFilter = 'all';
+  paldexElement = 'all';
+  paldexRarity = 'all';
+  paldexSearch = '';
+  paldexSel: string | null = null;
+  paldexPage = 0;
 
   private root!: HTMLElement;
   private loadingEl!: HTMLElement; private loadText!: HTMLElement; private loadBar!: HTMLElement;
@@ -71,6 +79,9 @@ export class UI {
   private mapBase: HTMLCanvasElement | null = null;
   private boss: BossInfo | null = null;
   private resetScroll = false;
+  private mineRingEl: HTMLElement | null = null;
+  private mineRingFill: SVGCircleElement | null = null;
+  private mineRingSig = '';
   private minimapT = 0;
   private hurtFlashV = 0;
   private hotbarSig = '';
@@ -150,6 +161,8 @@ export class UI {
             <button class="hud-btn" data-panel="bag" title="Open your inventory bag"><b>BAG</b><small id="bag-slot-label">20</small></button>
             <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
             <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
+            <button class="hud-btn" data-panel="paldex" title="Open the Paldex creature encyclopedia"><b>PALDEX</b><small>X</small></button>
+            <button class="hud-btn" data-panel="crew" title="Recruited humans, jobs, base market and building manager"><b>CREW</b><small>H</small></button>
             <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
             <button class="hud-btn" data-panel="tech"><b>TECH</b><small>T</small></button>
             <button class="hud-btn" id="ride-btn" data-action="mount_toggle" title="Ride your companion Pal with a compatible saddle (F)"><b id="ride-btn-label">RIDE</b><small>F</small></button>
@@ -158,6 +171,9 @@ export class UI {
         </div>
 
         <div class="crosshair" aria-hidden="true"><i></i><i></i></div>
+        <div id="mine-ring" class="mine-ring hidden" aria-hidden="true">
+          <svg viewBox="0 0 44 44"><circle class="mine-ring-track" cx="22" cy="22" r="17" /><circle class="mine-ring-fill" cx="22" cy="22" r="17" /></svg>
+        </div>
         <div id="target-label" class="target-pill hidden"></div>
 
         <div class="hud-bc">
@@ -290,6 +306,13 @@ export class UI {
         const v = document.getElementById('sens-val'); if (v) v.textContent = `${(+t.value).toFixed(1)}×`;
       } else if (t.matches('[data-slider="world"]')) {
         this.setWorldSlider((t as HTMLInputElement).dataset.key as WorldSettingKey, Number((t as HTMLInputElement).value));
+      } else if (t.id === 'paldex-search') {
+        this.paldexSearch = (t as HTMLInputElement).value;
+        this.paldexPage = 0;
+        this.resetScroll = false;
+        this.renderPanel();
+        const pinp = document.getElementById('paldex-search') as HTMLInputElement | null;
+        if (pinp) { pinp.focus(); const pv = pinp.value; try { pinp.setSelectionRange(pv.length, pv.length); } catch { /* ignore */ } }
       } else if (t.id === 'bag-search') {
         this.bagSearch = (t as HTMLInputElement).value;
         this.bagPage = 0;
@@ -365,6 +388,14 @@ export class UI {
         this.craftStation = t.value; this.resetScroll = true; this.renderPanel();
       } else if (t.matches('[data-change="paljob"]')) {
         this.game.onUiAction('set_job', `${t.dataset.uid || ''}|${t.value}`);
+      } else if (t.matches('[data-change="humanjob"]')) {
+        this.game.onUiAction('human_job', `${t.dataset.id || ''}|${t.value}`);
+      } else if (t.matches('[data-change="humanbase"]')) {
+        this.game.onUiAction('human_base', `${t.dataset.id || ''}|${t.value}`);
+      } else if (t.matches('[data-change="palel"]')) {
+        this.paldexElement = t.value; this.paldexPage = 0; this.resetScroll = true; this.renderPanel();
+      } else if (t.matches('[data-change="palrar"]')) {
+        this.paldexRarity = t.value; this.paldexPage = 0; this.resetScroll = true; this.renderPanel();
       }
     });
 
@@ -399,6 +430,14 @@ export class UI {
         return;
       }
       case 'pause_open': this.openPanel('pause'); return;
+      case 'open_human': this.openPanel('human_trade', { humanId: arg }); return;
+      case 'open_market': this.activeStallId = arg || undefined; this.openPanel('market', { baseId: this.activeBaseId }); return;
+      case 'open_builder': this.activeStructId = arg || undefined; this.openPanel('builder', { baseId: this.activeBaseId }); return;
+      case 'paldex_open': this.openPanel('paldex', { speciesId: arg || undefined }); return;
+      case 'pal_filter': this.paldexFilter = arg || 'all'; this.paldexPage = 0; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'pal_pick': this.paldexSel = arg || null; this.paldexScrollDetail = !!arg; this.resetScroll = !arg; this.audioClick(); this.renderPanel(); return;
+      case 'pal_page': this.paldexPage = Math.max(0, (this.paldexPage || 0) + (Number(arg) || 0)); this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'crew_tab': this.crewTab = arg || 'workers'; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'deathbag': g.onUiAction('deathbag'); this.renderPanel(); return;
       case 'resume': this.closePanel(); return;
       case 'inv_tab': this.invTab = arg as InvTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
@@ -439,8 +478,6 @@ export class UI {
       case 'log_clear': this.lootLog = []; this.renderPanel(); return;
       case 'pal_tab': this.palTab = arg as PalTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'build_cat': this.buildCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
-      case 'codex_filter': this.codexFilter = arg as CodexFilter; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
-      case 'codex_pick': this.codexSel = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'base_select': this.activeBaseId = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'breed_btn': {
         const a = (document.getElementById('breed-a') as HTMLSelectElement | null)?.value;
@@ -454,7 +491,6 @@ export class UI {
         if (a && b) g.onUiAction('breed_assign', `${arg}|${a}|${b}`);
         return;
       }
-      case 'codex_page': this.codexPage = Math.max(0, this.codexPage + (Number(arg) || 0)); this.resetScroll = false; this.audioClick(); this.renderPanel(); return;
       case 'tech_cat': this.techCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'menu_preset': {
         this.menuWorld = presetWorld(arg as WorldPresetKey, this.menuWorld);
@@ -525,7 +561,7 @@ export class UI {
       for (const t of Array.from(e.changedTouches)) {
         const el = t.target as HTMLElement | null;
         if (el && el.closest('button, a, input, select, .panel-wrap, .joy-zone')) continue;
-        if (this.lookId === null) { this.lookId = t.identifier; this.lookLX = t.clientX; this.lookLY = t.clientY; }
+        if (this.lookId === null) { this.lookId = t.identifier; this.lookLX = t.clientX; this.lookLY = t.clientY; this.game.setTouchLook(true); }
       }
     }, { passive: true });
 
@@ -540,7 +576,7 @@ export class UI {
     }, { passive: false });
 
     const endLook = (e: TouchEvent) => {
-      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.lookId) this.lookId = null;
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === this.lookId) { this.lookId = null; this.game.setTouchLook(false); }
     };
     document.addEventListener('touchend', endLook, { passive: true });
     document.addEventListener('touchcancel', endLook, { passive: true });
@@ -553,6 +589,7 @@ export class UI {
       const action = btn.dataset.touch || '';
       if (action === 'mine' || action === 'attack') {
         btn.classList.add('active');
+        try { btn.setPointerCapture(e.pointerId); } catch { /* keep button release as fallback */ }
         this.game.mobileAction(action);
       } else {
         this.game.mobileAction(action);
@@ -642,21 +679,29 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string; humanId?: string; stallId?: string; structId?: string; speciesId?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings' && name !== 'world') return;
     if (name === 'world') this.worldFrom = this.panel && this.panel !== 'world' ? (this.panel === 'settings' ? 'settings' : 'pause') : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
     if (name === 'farm') { this.activeFarmId = opts.farmId; this.activeBaseId = opts.baseId ?? this.activeBaseId; }
-    if (name === 'pals' && opts.tab === 'breed') this.codexPage = 0;
     if (name === 'trade') this.activeTraderId = opts.traderId;
     if (name === 'village') this.activeVillageId = opts.poiId;
     if (name === 'mine') this.activeMineId = opts.mineId;
     if (name === 'loot') { this.lootSource = opts.lootSource || 'cache'; this.activeLootId = opts.lootId; }
     if (name === 'chest') this.activeChestId = opts.chestId;
-    if (name === 'pals' || name === 'trade' || name === 'mine') this.activeBaseId = opts.baseId ?? this.activeBaseId;
+    if (name === 'human_trade') this.activeHumanId = opts.humanId;
+    if (name === 'market') this.activeStallId = opts.stallId;
+    if (name === 'builder') this.activeStructId = opts.structId;
+    if (name === 'paldex' && opts.speciesId !== undefined) {
+      this.paldexSel = opts.speciesId || null; this.paldexScrollDetail = !!opts.speciesId;
+      this.paldexPage = 0; this.paldexSearch = ''; this.paldexFilter = 'all'; this.paldexElement = 'all'; this.paldexRarity = 'all';
+    }
+    if (name === 'pals' || name === 'trade' || name === 'mine' || name === 'crew' || name === 'human_trade' || name === 'market' || name === 'builder') this.activeBaseId = opts.baseId ?? this.activeBaseId;
     if (name === 'settings') {
       this.settingsFrom = this.panel && this.panel !== 'settings' ? this.panel : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
     }
+    if (name === 'builder' && !opts.structId) { /* keep previous selection unless a base changes */ }
+    if (name === 'crew' && !opts.baseId && this.activeBaseId && !g.state?.bases?.some(b => b.id === this.activeBaseId)) this.activeBaseId = undefined;
     this.panel = name;
     if (opts.tab) {
       if (name === 'pals') this.palTab = opts.tab as PalTab;
@@ -674,10 +719,9 @@ export class UI {
       }
     }
     if (name === 'build') { this.buildSearch = ''; }
-    if (name === 'codex') { this.palTab = 'codex'; }
     // stop movement inputs so the explorer does not run while in a menu
     g.input.primary = false; g.input.mine = false; g.input.attack = false; g.joy.x = 0; g.joy.y = 0; g.jumpQueued = false;
-    this.lookId = null;
+    this.lookId = null; this.game.setTouchLook(false);
     if (document.pointerLockElement) { try { document.exitPointerLock(); } catch { /* ignore */ } }
     document.body.classList.add('panel-open');
     this.resetScroll = true;
@@ -692,7 +736,7 @@ export class UI {
     this.sheetEl.innerHTML = '';
     this.sheetEl.removeAttribute('data-panel');
     document.body.classList.remove('panel-open');
-    this.lookId = null;
+    this.lookId = null; this.game.setTouchLook(false);
     this.game.input.attack = false; this.game.input.mine = false; this.game.input.primary = false;
     this.audioClick();
     if (this.game.mode === 'playing' && !this.touch) { /* player clicks the world to re-capture the mouse */ }
@@ -718,7 +762,14 @@ export class UI {
     this.sheetEl.dataset.panel = this.panel;
     this.wrapEl.classList.add('open');
     const nb = this.sheetEl.querySelector('.panel-body') as HTMLElement | null;
-    if (nb) nb.scrollTop = this.resetScroll ? 0 : prevScroll;
+    if (nb) {
+      nb.scrollTop = this.resetScroll ? 0 : prevScroll;
+      if (this.paldexScrollDetail && this.panel === 'paldex') {
+        const det = nb.querySelector('.paldex-detail') as HTMLElement | null;
+        if (det) nb.scrollTop = Math.max(0, det.getBoundingClientRect().top - nb.getBoundingClientRect().top + nb.scrollTop - 8);
+      }
+    }
+    this.paldexScrollDetail = false;
     this.resetScroll = false;
   }
 
@@ -757,6 +808,25 @@ export class UI {
     if (!text) { this.targetEl.classList.add('hidden'); return; }
     this.targetEl.classList.remove('hidden');
     if (this.targetEl.textContent !== text) this.targetEl.textContent = text;
+  }
+
+  /** Mining progress ring around the crosshair; blocked shows red when no tool in the pack can mine the block. */
+  setMiningRing(progress: number, visible: boolean, blocked = false): void {
+    const p = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+    const pct = Math.round(p * 100);
+    const sig = visible ? `${pct}|${blocked ? 1 : 0}` : 'off';
+    if (sig === this.mineRingSig) return;
+    this.mineRingSig = sig;
+    if (!this.mineRingEl) {
+      this.mineRingEl = document.getElementById('mine-ring');
+      this.mineRingFill = this.mineRingEl?.querySelector('.mine-ring-fill') as SVGCircleElement | null;
+    }
+    const el = this.mineRingEl;
+    if (!el) return;
+    el.classList.toggle('hidden', !visible);
+    el.classList.toggle('blocked', blocked);
+    el.dataset.pct = String(pct);
+    if (this.mineRingFill) this.mineRingFill.style.strokeDashoffset = String(106.81 * (1 - p));
   }
 
   setBoss(b: BossInfo | null): void { this.boss = b; }

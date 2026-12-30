@@ -2,6 +2,7 @@ import { DAY_LENGTH, SAVE_KEY } from './data';
 import type { GameState, Quality } from './types';
 import { defaultWorldSettings, normalizeWorldSettings, starterTechIds, TECH_DEFS, techForStructure, techForItem } from './frontier';
 import { registerHybridSpecies } from './paldata';
+import { normalizePaldex, paldexEmptyState, paldexForSave } from './paldex';
 
 export function createNewState(seed: number, quality: Quality, spawn: { x: number; y: number; z: number }): GameState {
   return {
@@ -70,6 +71,9 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     techPoints: 3,
     research: null,
     foodTimers: {},
+    humans: [],
+    econ: { supply: {}, tradeRoutes: [], tick: 0 },
+    paldex: paldexEmptyState(),
   };
 }
 
@@ -137,8 +141,34 @@ export function normalizeState(s: GameState): GameState {
   for (const b of s.bases || []) { b.stockTimers ||= {}; b.eggs ||= []; }
   for (const st of s.structures || []) { if (st.type === 'storage_chest') st.timers ||= {}; }
   s.stats.hybridsBred = typeof s.stats.hybridsBred === 'number' ? s.stats.hybridsBred : 0;
+  // ---- economy, jewelry and human workforce expansion migrations ----
+  s.equipment ||= { armor: null };
+  if (s.equipment.jewelry === undefined) s.equipment.jewelry = null;
+  s.econ ||= { supply: {}, tradeRoutes: [], tick: 0 };
+  s.econ.supply = (s.econ.supply && typeof s.econ.supply === 'object') ? s.econ.supply : {};
+  s.econ.tradeRoutes = Array.isArray(s.econ.tradeRoutes) ? s.econ.tradeRoutes : [];
+  s.econ.tick = typeof s.econ.tick === 'number' ? s.econ.tick : 0;
+  if (!Array.isArray(s.humans)) s.humans = [];
+  const jobKeys = ['mining', 'logging', 'farming', 'planting', 'watering', 'gathering', 'cooking', 'smelting', 'refining', 'masonry', 'construction', 'crafting', 'metalworking', 'gem_polishing', 'jewelry', 'transporting', 'storage', 'animal_care', 'medical', 'defense', 'merchant'];
+  for (const h of s.humans) {
+    if (!h || !h.id) continue;
+    h.skills ||= {};
+    for (const k of jobKeys) h.skills[k] = Math.max(0, Math.min(5, Math.round(Number.isFinite(h.skills[k]) ? h.skills[k] : 1)));
+    h.traits ||= []; h.equipment ||= []; h.inventory ||= {}; h.prefs ||= [];
+    h.level = Math.max(1, h.level || 1); h.xp ||= 0; h.maxHp = h.maxHp || 60; h.hp = Math.min(h.maxHp, h.hp || h.maxHp);
+    h.hunger ??= 80; h.rest ??= 80; h.stamina ??= 100; h.morale ??= 60; h.loyalty ??= 50;
+    h.gold = Number.isFinite(h.gold) ? h.gold : 100; h.job ||= 'auto'; h.status ||= 'Waiting'; h.createdAt ||= 0;
+  }
+  // market stalls and trade structures always have clean stock maps
+  for (const st of s.structures || []) {
+    if (st.type === 'market_stall' || st.type === 'trade_post') { if (!st.stock || typeof st.stock !== 'object') st.stock = {}; }
+    const anySt = st as unknown as { workerId?: string };
+    if (anySt.workerId && !s.humans.some(h => h.id === anySt.workerId)) delete anySt.workerId;
+  }
   // drop stale market shifts
   if (s.market && s.worldTime >= s.market.until) s.market = null;
+  // ---- Paldex encyclopedia migration: keep old codex finds and saved hybrids ----
+  normalizePaldex(s);
   return s;
 }
 
@@ -148,7 +178,7 @@ export function hasSave(): boolean {
 
 export function saveState(state: GameState): boolean {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...state, paldex: paldexForSave(state.paldex) }));
     return true;
   } catch {
     return false;
@@ -176,7 +206,7 @@ export function decodeSeedCode(text: string): number | null {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 export function encodeSaveCode(state: GameState): string {
-  const copy: GameState = { ...state, modifications: state.modifications || [], placed: state.placed || [] };
+  const copy: GameState = { ...state, modifications: state.modifications || [], placed: state.placed || [], paldex: paldexForSave(state.paldex) };
   const bytes = new TextEncoder().encode(JSON.stringify(copy));
   let bin = '';
   const CH = 0x8000;

@@ -3,6 +3,7 @@
 // resource mines, wild Pal temperaments and dynamic world events.
 // ---------------------------------------------------------------------------
 import { ITEMS } from './data';
+import { econItemBaseValue } from './econ-defs';
 import type { Element } from './types';
 
 export type DepositKind = 'coal' | 'copper' | 'iron' | 'silver' | 'gold' | 'crystal' | 'rare';
@@ -36,6 +37,8 @@ const GOLD_VALUES: Record<string, number> = {
 export function itemValue(id: string): number {
   if (id === 'gold_coin') return 1;
   if (GOLD_VALUES[id] !== undefined) return GOLD_VALUES[id];
+  const econ = econItemBaseValue(id);
+  if (econ !== undefined) return econ;
   const def = ITEMS[id];
   if (!def) return 0;
   if (id.endsWith('_pickaxe') || id.endsWith('_axe') || id.endsWith('_shovel')) {
@@ -47,7 +50,7 @@ export function itemValue(id: string): number {
   return Math.max(1, (def.stack >= 99 ? 3 : 12));
 }
 
-export type TraderKind = 'wood' | 'mineral' | 'pal_material' | 'general' | 'advanced';
+export type TraderKind = 'wood' | 'mineral' | 'pal_material' | 'general' | 'advanced' | 'jeweler';
 export interface TraderDef {
   kind: TraderKind; title: string; names: string[]; blurb: string;
   /** Fraction of base value the trader pays when buying from the player. */
@@ -66,7 +69,7 @@ export const TRADER_DEFS: Record<TraderKind, TraderDef> = {
   mineral: {
     kind: 'mineral', title: 'Mineral Trader', blurb: 'Buys stone, coal, ores, ingots and gemstones. Sells building stone, ingots and pickaxes.',
     names: ['Prospector Helga', 'Stonecutter Dain', 'Miner Roska'], buyRate: 0.7, sellRate: 1.55, gold: 420, refresh: 300,
-    stock: [['stone', 60], ['stone_bricks', 36], ['bricks', 24], ['coal', 30], ['copper_ingot', 14], ['iron_ingot', 10], ['iron_ore', 16], ['glass', 12], ['metal_block', 8], ['copper_pickaxe', 1], ['iron_pickaxe', 1], ['gold_ingot', 3]],
+    stock: [['stone', 60], ['stone_bricks', 36], ['bricks', 24], ['coal', 30], ['copper_ingot', 14], ['iron_ingot', 10], ['iron_ore', 16], ['glass', 12], ['metal_block', 8], ['copper_pickaxe', 1], ['iron_pickaxe', 1], ['gold_ingot', 3], ['cobblestone', 24], ['smooth_stone', 20]],
   },
   pal_material: {
     kind: 'pal_material', title: 'Pal Material Trader', blurb: 'Buys horns, claws, hides, scales, feathers and elemental organs. Sells spheres, medicine and hide armor.',
@@ -76,29 +79,29 @@ export const TRADER_DEFS: Record<TraderKind, TraderDef> = {
   general: {
     kind: 'general', title: 'General Merchant', blurb: 'Buys food, crafted goods and spare materials. Sells food, seeds, tools and useful supplies.',
     names: ['Merchant Pella', 'Trader Tobias', 'Shopkeeper Nia'], buyRate: 0.55, sellRate: 1.45, gold: 300, refresh: 240,
-    stock: [['berries', 24], ['cooked_meat', 8], ['vegetables', 10], ['wheat', 12], ['seeds', 10], ['bandage', 8], ['cloth', 10], ['arrows', 30], ['wooden_sword', 1], ['bow', 1], ['stone_pickaxe', 1], ['stone_axe', 1]],
+    stock: [['berries', 24], ['cooked_meat', 8], ['vegetables', 10], ['wheat', 12], ['seeds', 10], ['bandage', 8], ['cloth', 10], ['arrows', 30], ['wooden_sword', 1], ['bow', 1], ['stone_pickaxe', 1], ['stone_axe', 1], ['recruit_net', 3]],
   },
   advanced: {
     kind: 'advanced', title: 'Advanced Merchant', blurb: 'Trades rare materials, specialized equipment, valuable spheres and advanced supplies. Pays premium prices.',
     names: ['Broker Vesper', 'Artificer Lyra', 'Master Kael'], buyRate: 0.86, sellRate: 1.75, gold: 900, refresh: 360,
-    stock: [['advanced_sphere', 6], ['elite_sphere', 3], ['legendary_sphere', 1], ['steel_ingot', 6], ['pal_alloy', 3], ['gold_ingot', 5], ['ancient_crystal', 5], ['iron_armor', 1], ['crossbow', 1], ['steel_sword', 1], ['crystal_pickaxe', 1], ['diamond', 3], ['platinum_ingot', 3], ['monster_core', 1]],
+    stock: [['advanced_sphere', 6], ['elite_sphere', 3], ['legendary_sphere', 1], ['steel_ingot', 6], ['pal_alloy', 3], ['gold_ingot', 5], ['ancient_crystal', 5], ['iron_armor', 1], ['crossbow', 1], ['steel_sword', 1], ['crystal_pickaxe', 1], ['diamond', 3], ['platinum_ingot', 3], ['monster_core', 1], ['gold_bar', 6], ['master_net', 2], ['polished_ruby_fine', 3], ['polished_diamond_basic', 3], ['jewel_gold_ring_basic', 2]],
+  },
+  jeweler: {
+    kind: 'jeweler', title: 'Jeweler & Luxury Trader', blurb: 'Buys gemstones, polished gems, jewelry, gold bars and luxury goods at premium prices. Sells fine jewelry and polished gemstones.',
+    names: ['Jeweler Odette', 'Goldsmith Corvin', 'Gemcutter Lys'], buyRate: 0.92, sellRate: 1.7, gold: 1400, refresh: 360,
+    stock: [['polished_ruby_basic', 4], ['polished_sapphire_basic', 4], ['polished_diamond_basic', 3], ['polished_emerald_basic', 4], ['jewel_gold_ring_basic', 2], ['jewel_ruby_ring_basic', 2], ['jewel_gold_necklace_basic', 1], ['jewel_bracelet_fine', 1], ['jewel_earrings_basic', 2], ['jewel_diamond_ring_fine', 1], ['gold_bar', 5]],
   },
 };
-export const TRADER_KINDS: TraderKind[] = ['wood', 'mineral', 'pal_material', 'general', 'advanced'];
+export const TRADER_KINDS: TraderKind[] = ['wood', 'mineral', 'pal_material', 'general', 'advanced', 'jeweler'];
 
 export function traderAccepts(kind: TraderKind, id: string): boolean {
-  if (id === 'gold_coin') return false;
   const v = itemValue(id);
   if (v <= 0) return false;
   const def = ITEMS[id];
   if (!def) return false;
-  const woodGoods = id.endsWith('_log') || ['wood', 'planks', 'fiber', 'seeds', 'berries', 'wheat', 'cotton', 'mushroom', 'healing_herb', 'medicinal_flower', 'vegetables', 'cactus', 'wooden_axe', 'wooden_pickaxe', 'wooden_hammer', 'wooden_shovel', 'wooden_sword'].includes(id);
-  const mineralGoods = ['coal', 'charcoal', 'ore', 'ingot', 'shard', 'stone', 'granite', 'limestone', 'slate', 'marble', 'sandstone', 'gravel', 'clay', 'obsidian', 'basalt', 'magma', 'glass', 'metal_block', 'alloy_block', 'concrete', 'crystal', 'diamond', 'emerald', 'ruby', 'sapphire', 'amethyst', 'ancient_crystal', 'legendary_ore'].some(k => id === k || id.endsWith('_' + k));
-  const palGoods = ['hide', 'fur', 'feather', 'claw', 'horn', 'scale', 'bone', 'elemental_organ', 'pal_essence', 'monster_core'].some(k => id === k || id.endsWith('_' + k));
-  if (kind === 'wood') return woodGoods;
-  if (kind === 'mineral') return mineralGoods;
-  if (kind === 'pal_material') return palGoods;
-  if (kind === 'advanced') return v >= 28 || def.category === 'sphere' || def.category === 'armor' || def.category === 'weapon';
+  // Every obtainable item can be sold somewhere. Specialization now changes the price
+  // (see econTraderFocus in econ-runtime) instead of blocking the sale.
+  void kind;
   return true;
 }
 
