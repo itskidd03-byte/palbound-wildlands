@@ -152,7 +152,10 @@ export class UI {
         <div class="menu-shade" aria-hidden="true"></div>
         <div class="menu-inner">
           <div class="menu-badge">VOXEL SURVIVAL SANDBOX</div>
-          <h1 class="logo"><span class="logo-top">PALBOUND</span><span class="logo-sub">WILDLANDS</span></h1>
+          <div class="menu-brand">
+            <img class="menu-icon" src="./assets/icons/icon-192.png" alt="PALBOUND: WILDLANDS game icon" />
+            <h1 class="logo"><span class="logo-top">PALBOUND</span><span class="logo-sub">WILDLANDS</span></h1>
+          </div>
           <p class="menu-tag">Explore a living 512-block open world. Visit villages, trade for gold, build automated mines with your Pals, fight roaming bandits and survive the night.</p>
           <div class="menu-chips">
             <span>512×512 world</span><span>Living villages &amp; traders</span><span>Gold economy</span><span>Resource mines</span><span>Bandit camps</span><span>Dynamic events</span><span>180 Pals</span><span>12 biomes</span><span>Night raids</span>
@@ -171,13 +174,13 @@ export class UI {
             <a class="btn ghost" href="./library.html" target="_blank" rel="noopener">Asset Library ↗</a>
             <a class="btn ghost" href="https://github.com/itskidd03-byte/palbound-wildlands" target="_blank" rel="noopener">GitHub ↗</a>
           </div>
-          <div class="menu-foot">Original procedural low-poly 3D built with Three.js. Works on Android browsers and desktop. All art, icons and sound are original.</div>
+          <div class="menu-foot">Original procedural low-poly 3D built with Three.js. Works on Android browsers and desktop. In-game art, icons and sound are original procedural work.</div>
         </div>
       </div>
 
       <div id="loading-screen" class="loading hidden">
         <div class="loading-inner">
-          <img src="./assets/palbound-logo.svg" alt="Palbound: Wildlands" class="loading-logo" />
+          <img src="./assets/icons/icon-512.png" alt="Palbound: Wildlands" class="loading-logo loading-icon" />
           <h2 id="load-text">Shaping the Wildlands…</h2>
           <div class="load-track"><i id="load-bar"></i></div>
           <small>Generating voxel terrain, caves, forests and creatures</small>

@@ -1,6 +1,6 @@
 # Attributions, References and Licenses
 
-PALBOUND: WILDLANDS is an original game. It takes genre inspiration from block-building survival games and creature-collection adventures, but all code, 3D models, textures, icons, sounds, music and SVG illustrations in this repository were created for this project.
+PALBOUND: WILDLANDS is an original game. It takes genre inspiration from block-building survival games and creature-collection adventures, but all code, 3D models, textures, icons, sounds, music and SVG illustrations in this repository were created for this project. One exception: the game icon (`public/assets/icons/`) was supplied by the project owner and generated with ChatGPT image generation.
 
 It is not affiliated with, sponsored by or endorsed by Mojang/Microsoft (Minecraft), Pocketpair (Palworld) or any third-party asset publisher listed below.
 
@@ -32,10 +32,16 @@ Reference images in the original brief (Palworld base guides, Minecraft seed map
 
 Fonts are requested from Google Fonts at runtime and fall back to system fonts when offline.
 
+## Game icon (owner-supplied)
+
+| Asset | Source | Use |
+| --- | --- | --- |
+| `public/assets/icons/icon-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon-64.png`, `favicon-32.png` | Supplied by the project owner. Created with ChatGPT image generation: https://chatgpt.com/s/m_6b3418a2743081918015b6c7d2ea030e | Favicon, home-screen icon, web app manifest icon, loading screen and menu badge. |
+
 ## Original work
 
 - Game design, code and procedural generation: PALBOUND: WILDLANDS project (MIT License).
-- Vector illustrations (`public/assets/*.svg`), icons (`src/ui/icons.ts`) and interface art: original work for this project (MIT License).
+- Vector illustrations (`public/assets/*.svg`), icons (`src/ui/icons.ts`) and interface art: original work for this project (MIT License). Excludes the owner-supplied game icon listed above.
 - All audio is synthesized at runtime in `src/audio.ts`; no samples or recordings are included.
 
 If you import any third-party asset into your own fork, add the asset's license and attribution to this file and confirm the license allows your intended use (including commercial use and mobile distribution).

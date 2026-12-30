@@ -118,7 +118,8 @@ The workflow in `.github/workflows/pages.yml` runs `npm ci && npm run build` and
 
 ## Asset sources and licenses
 
-- All 3D geometry, procedural textures, icons, sound effects, music and SVG art are original and released under the MIT License with this repository. See [ASSETS.md](ASSETS.md).
+- All 3D geometry, procedural textures, in-game icons, sound effects, music and SVG art are original and released under the MIT License with this repository. See [ASSETS.md](ASSETS.md).
+- Game icon (favicon, home-screen icon, loading screen and menu badge): `public/assets/icons/`, supplied by the project owner and generated with ChatGPT image generation. See [ATTRIBUTIONS.md](ATTRIBUTIONS.md).
 - Visual research references (not bundled): see [ATTRIBUTIONS.md](ATTRIBUTIONS.md) and the live asset library page.
 - Runtime libraries: Three.js (MIT), Vite (MIT), TypeScript (Apache-2.0). Fonts: Bungee and Nunito via Google Fonts (SIL OFL 1.1), with system fallbacks.
 
