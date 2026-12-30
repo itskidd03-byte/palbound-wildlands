@@ -1,5 +1,7 @@
 import { DAY_LENGTH, SAVE_KEY } from './data';
 import type { GameState, Quality } from './types';
+import { defaultWorldSettings, normalizeWorldSettings, starterTechIds, TECH_DEFS, techForStructure, techForItem } from './frontier';
+import { registerHybridSpecies } from './paldata';
 
 export function createNewState(seed: number, quality: Quality, spawn: { x: number; y: number; z: number }): GameState {
   return {
@@ -8,7 +10,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     worldTime: DAY_LENGTH * (7 / 24),
     player: {
       x: spawn.x, y: spawn.y, z: spawn.z, yaw: 0, camYaw: 0, camPitch: 0.42,
-      hp: 100, maxHp: 100, stamina: 100, hunger: 100, xp: 0, level: 1,
+      hp: 100, maxHp: 100, stamina: 100, hunger: 100, thirst: 100, xp: 0, level: 1,
       respawnX: spawn.x, respawnY: spawn.y, respawnZ: spawn.z,
     },
     inv: { basic_sphere: 5, berries: 3 },
@@ -16,7 +18,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     selectedSlot: 5,
     equipment: { armor: null },
     durability: {},
-    settings: { quality, sound: true, sensitivity: 1, deathBag: false },
+    settings: { quality, sound: true, sensitivity: 1, deathBag: false, world: defaultWorldSettings('balanced') },
     craftingUnlocks: [],
     modifications: [],
     placed: [],
@@ -30,7 +32,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
       woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0,
       deepest: 0, blocksPlaced: 0, zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0,
       trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0, minesBuilt: 0, villagesFound: 0,
-      questsDone: 0, ordersDone: 0, dungeonsCleared: 0, siegesSurvived: 0,
+      questsDone: 0, ordersDone: 0, dungeonsCleared: 0, siegesSurvived: 0, hybridsBred: 0,
     },
     visitedBiomes: [],
     raid: { lastDay: 0, active: false, day: 0, warned: false, endsAt: 0 },
@@ -63,6 +65,11 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     seenItems: ['basic_sphere', 'berries'],
     newItems: [],
     groundLoot: [],
+    hybrids: {},
+    tech: starterTechIds(),
+    techPoints: 3,
+    research: null,
+    foodTimers: {},
   };
 }
 
@@ -96,6 +103,40 @@ export function normalizeState(s: GameState): GameState {
   s.groundLoot = Array.isArray(s.groundLoot) ? s.groundLoot : [];
   if (!Array.isArray(s.seenItems)) s.seenItems = Object.keys(s.inv || {});
   s.newItems = Array.isArray(s.newItems) ? s.newItems.filter((id) => !s.seenItems.includes(id)) : [];
+  // ---- genetics, mount, technology and world settings expansion ----
+  // 1) restore saved hybrid species before any Pal / egg / codex entry is read
+  s.hybrids = (s.hybrids && typeof s.hybrids === 'object') ? s.hybrids : {};
+  for (const sp of Object.values(s.hybrids)) if (sp && sp.id) registerHybridSpecies(sp);
+  // 2) world settings: always keep saved values, fill missing keys with balanced defaults
+  const hadWorld = !!(s.settings as { world?: unknown }).world;
+  const world = normalizeWorldSettings((s.settings as { world?: unknown }).world);
+  if (!hadWorld) { world.preset = 'balanced'; world.values = defaultWorldSettings('balanced').values; }
+  s.settings.world = world;
+  if (typeof s.settings.sensitivity !== 'number') s.settings.sensitivity = 1;
+  // 3) thirst
+  if (typeof s.player.thirst !== 'number' || !Number.isFinite(s.player.thirst)) s.player.thirst = 100;
+  s.player.thirst = Math.max(0, Math.min(100, s.player.thirst));
+  // 4) technology: old saves get starter techs plus techs for everything they already built or own
+  const hadTech = Array.isArray(s.tech);
+  if (!hadTech) {
+    const grant = new Set<string>(starterTechIds());
+    for (const st of s.structures || []) { const t = techForStructure(st.type); if (t) grant.add(t); }
+    for (const id of Object.keys(s.inv || {})) { const t = techForItem(id); if (t) grant.add(t); }
+    for (const id of s.craftingUnlocks || []) { const t = techForItem(id); if (t) grant.add(t); }
+    s.tech = [...grant];
+    s.techPoints = Math.max(3, (s.player.level || 1) - 1 + Math.floor((s.stats.captures || 0) / 3));
+    s.research = null;
+  } else {
+    s.tech = [...new Set([...starterTechIds(), ...s.tech.filter(t => !!TECH_DEFS[t])])];
+    if (typeof s.techPoints !== 'number' || !Number.isFinite(s.techPoints)) s.techPoints = 0;
+    s.research = s.research && TECH_DEFS[s.research.techId] && !s.tech.includes(s.research.techId) ? s.research : null;
+  }
+  s.techPoints = Math.max(0, Math.floor(s.techPoints));
+  // 5) food spoilage timers and legacy structure / base fields
+  s.foodTimers = (s.foodTimers && typeof s.foodTimers === 'object') ? s.foodTimers : {};
+  for (const b of s.bases || []) { b.stockTimers ||= {}; b.eggs ||= []; }
+  for (const st of s.structures || []) { if (st.type === 'storage_chest') st.timers ||= {}; }
+  s.stats.hybridsBred = typeof s.stats.hybridsBred === 'number' ? s.stats.hybridsBred : 0;
   // drop stale market shifts
   if (s.market && s.worldTime >= s.market.until) s.market = null;
   return s;

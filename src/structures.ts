@@ -556,6 +556,132 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       a.spin.push(rift);
       break;
     }
+    case 'breeding_pen': {
+      // fenced pen with hay bed, water trough and a floating heart
+      p(root, G.box, WOOD_D, 0, 0.1, 0, 3.0, 0.2, 3.0);
+      p(root, G.box, '#e3c06a', 0, 0.22, 0.15, 1.3, 0.14, 1.1);
+      for (let i = 0; i < 13; i++) {
+        const t = i / 12 - 0.5, x = i % 2 === 0 ? t * 2.85 : (i % 4 === 1 ? 1.4 : -1.4);
+        const z = i % 2 === 0 ? (i % 4 === 0 ? -1.4 : 1.4) : t * 2.85;
+        p(root, G.box, WOOD_D, x, 0.55, z, 0.14, 0.9, 0.14);
+        p(root, G.box, WOOD_L, x, 0.88, z, i % 2 === 0 ? 0.4 : 0.16, 0.12, i % 2 === 0 ? 0.16 : 0.4);
+      }
+      p(root, G.cyl, '#8fe0ff', -0.95, 0.3, 1.05, 0.36, 0.14, 0.36, 0, 0, 0, 'glow');
+      p(root, G.box, WOOD_D, -0.95, 0.24, 1.05, 0.72, 0.12, 0.72);
+      p(root, G.box, '#e7c59a', 0.2, 0.35, -0.1, 0.62, 0.18, 0.52);
+      p(root, G.ico, '#f4e0c2', 0.05, 0.56, -0.1, 0.2, 0.26, 0.2);
+      p(root, G.ico, '#f6c6da', 0.38, 0.54, 0.05, 0.18, 0.24, 0.18);
+      const heart = grp(root, 0.2, 1.75, -0.1);
+      p(heart, G.octa, '#ff8ab8', 0, 0, 0, 0.2, 0.27, 0.18, 0, 0, 0, 'glow');
+      a.float.push(heart);
+      break;
+    }
+    case 'breeding_farm': {
+      // barn with silo, hay loft and a warm lantern
+      p(root, G.box, WOOD_D, 0, 0.12, 0, 3.4, 0.24, 2.8);
+      p(root, G.box, '#a65b3f', 0, 1.05, 0.55, 2.4, 1.85, 1.5);
+      for (const sx of [-1, 1]) p(root, G.box, WOOD_L, sx * 1.22, 1.05, 0.55, 0.14, 1.95, 1.62);
+      p(root, G.box, '#7a3f2c', 0, 2.1, 0.55, 2.7, 0.22, 1.8, 0.12);
+      p(root, G.box, '#7a3f2c', 0, 2.35, 0.55, 2.3, 0.2, 1.5, -0.3);
+      p(root, G.box, '#3b2a22', 0, 0.95, -0.21, 0.95, 1.5, 0.1);
+      p(root, G.box, '#e3c06a', 0, 0.36, -0.98, 1.5, 0.2, 0.7);
+      p(root, G.cyl, '#d9c291', -1.45, 1.15, -0.7, 0.52, 2.3, 0.52);
+      p(root, G.cone, '#a65b3f', -1.45, 2.45, -0.7, 0.62, 0.42, 0.62);
+      p(root, G.box, '#e3c06a', 1.1, 0.55, -0.9, 0.9, 0.35, 0.7);
+      p(root, G.ico, '#f4e0c2', 1.0, 0.85, -0.9, 0.16, 0.22, 0.16);
+      p(root, G.ico, '#f6c6da', 1.15, 0.82, -1.05, 0.15, 0.2, 0.15);
+      const lamp = p(root, G.ico, '#ffd36a', 0, 1.55, -0.3, 0.14, 0.18, 0.14, 0, 0, 0, 'glow');
+      a.glow.push(lamp);
+      const heart = grp(root, 1.1, 1.7, -0.9);
+      p(heart, G.octa, '#ff8ab8', 0, 0, 0, 0.18, 0.24, 0.16, 0, 0, 0, 'glow');
+      a.float.push(heart);
+      break;
+    }
+    case 'genetics_lab': {
+      // glass dome with a spinning DNA helix
+      p(root, G.cyl, STONE_D, 0, 0.18, 0, 1.5, 0.36, 1.5);
+      p(root, G.cyl, METAL, 0, 0.42, 0, 1.25, 0.16, 1.25);
+      p(root, G.ico, '#8fe0ff', 0, 1.3, 0, 1.12, 1.2, 1.12, 0, 0, 0, 'glow');
+      p(root, G.ico, '#bfe7f2', 0, 1.3, 0, 1.16, 1.24, 1.16);
+      p(root, G.ico, '#5ec8e8', 0, 1.3, 0, 0.98, 1.08, 0.98, 0, 0, 0, 'glow');
+      const helix = grp(root, 0, 1.3, 0);
+      for (let i = 0; i < 8; i++) {
+        const y = -0.5 + i * 0.14, ang = i * 0.8;
+        p(helix, G.ico, i % 2 ? '#ff8ad0' : '#63f2ff', Math.cos(ang) * 0.24, y, Math.sin(ang) * 0.24, 0.12, 0.12, 0.12, 0, 0, 0, 'glow');
+        p(helix, G.box, '#e7f7ff', -Math.cos(ang) * 0.24, y, -Math.sin(ang) * 0.24, 0.1, 0.06, 0.1, 0, 0, 0, 'glow');
+      }
+      a.spin.push(helix);
+      for (const sx of [-1, 1]) { p(root, G.box, METAL_D, sx * 1.35, 0.9, 0, 0.22, 1.3, 0.22); p(root, G.ico, sx > 0 ? '#ff8ad0' : '#63f2ff', sx * 1.35, 1.65, 0, 0.2, 0.24, 0.2, 0, 0, 0, 'glow'); }
+      p(root, G.cyl, '#e2b24c', 0, 2.55, 0, 0.12, 0.3, 0.12);
+      p(root, G.octa, '#b58cff', 0, 2.8, 0, 0.26, 0.36, 0.26, 0, 0, 0, 'glow');
+      break;
+    }
+    case 'incubation_facility': {
+      // rack of glass incubators with eggs and warm lamps
+      p(root, G.box, METAL_D, 0, 0.15, 0, 2.8, 0.3, 1.6);
+      p(root, G.box, METAL, 0, 0.36, 0, 2.6, 0.14, 1.4);
+      for (let i = 0; i < 3; i++) {
+        const x = -0.8 + i * 0.8;
+        p(root, G.ico, '#d8eef5', x, 1.12, 0, 0.56, 0.92, 0.56, 0, 0, 0, 'glow');
+        p(root, G.ico, '#bfe7f2', x, 1.12, 0, 0.6, 0.96, 0.6);
+        p(root, G.ico, '#87cfe2', x, 1.12, 0, 0.5, 0.84, 0.5, 0, 0, 0, 'glow');
+        p(root, G.ico, '#fff0c2', x - 0.1, 0.92, -0.05, 0.26, 0.34, 0.26);
+        p(root, G.ico, '#f1b5cf', x + 0.12, 0.9, 0.08, 0.1, 0.12, 0.1);
+        p(root, G.cyl, '#e2b24c', x, 1.66, 0, 0.09, 0.14, 0.09);
+      }
+      p(root, G.box, '#59c6e0', 1.36, 0.95, -0.1, 0.14, 1.2, 0.16);
+      p(root, G.box, '#48a8c4', 1.36, 1.52, -0.1, 0.22, 0.14, 0.24);
+      p(root, G.box, '#59c6e0', -1.36, 0.95, -0.1, 0.14, 1.2, 0.16);
+      const ring = p(root, G.torus, '#8fe9ff', 0, 0.62, 0, 1.2, 1.2, 1.2, Math.PI / 2, 0, 0, 'glow');
+      a.spin.push(ring);
+      break;
+    }
+    case 'mutation_chamber': {
+      // glowing chamber with energy coils and suspended crystal
+      p(root, G.cyl, STONE_D, 0, 0.2, 0, 1.35, 0.4, 1.35);
+      p(root, G.cyl, METAL, 0, 0.48, 0, 1.1, 0.2, 1.1);
+      p(root, G.cyl, '#b58cff', 0, 1.35, 0, 0.74, 1.7, 0.74, 0, 0, 0, 'glow');
+      p(root, G.cyl, '#7a5cff', 0, 1.35, 0, 0.5, 1.5, 0.5, 0, 0, 0, 'glow');
+      for (let i = 0; i < 3; i++) {
+        const ang = i * 2.094;
+        const cx = Math.cos(ang) * 0.95, cz = Math.sin(ang) * 0.95;
+        p(root, G.box, METAL_D, cx, 1.3, cz, 0.16, 2.2, 0.16);
+        p(root, G.torus, '#63f2ff', cx, 1.4, cz, 0.34, 0.34, 0.34, Math.PI / 2, 0, 0, 'glow');
+      }
+      p(root, G.box, METAL, 0, 2.45, 0, 1.9, 0.18, 1.9);
+      p(root, G.cyl, METAL_D, 0, 2.65, 0, 0.4, 0.26, 0.4);
+      const core = grp(root, 0, 2.98, 0);
+      p(core, G.octa, '#c58cff', 0, 0, 0, 0.3, 0.42, 0.3, 0, 0, 0, 'glow');
+      p(core, G.octa, '#63f2ff', 0, 0, 0, 0.16, 0.24, 0.16, 0, 0, 0, 'glow');
+      a.float.push(core);
+      const ring = p(root, G.torus, '#ff8ad0', 0, 1.4, 0, 1.02, 1.02, 1.02, Math.PI / 2, 0, 0, 'glow');
+      a.spin.push(ring);
+      break;
+    }
+    case 'elite_breeding_center': {
+      // domed hall with twin spires, golden rings and glowing eggs
+      p(root, G.cyl, STONE_D, 0, 0.16, 0, 2.1, 0.32, 2.1);
+      p(root, G.cyl, '#e8e2d8', 0, 0.42, 0, 1.8, 0.24, 1.8);
+      p(root, G.cyl, '#d9b24b', 0, 0.56, 0, 1.4, 0.12, 1.4);
+      for (const sx of [-1, 1]) {
+        p(root, G.box, '#efe6da', sx * 1.55, 1.3, -0.4, 0.4, 2.2, 0.4);
+        p(root, G.cone, '#d9b24b', sx * 1.55, 2.62, -0.4, 0.42, 0.7, 0.42);
+        p(root, G.octa, '#ffcf6a', sx * 1.55, 3.12, -0.4, 0.2, 0.3, 0.2, 0, 0, 0, 'glow');
+      }
+      p(root, G.ico, '#f4efe6', 0, 1.3, 0.2, 1.3, 1.05, 1.3);
+      p(root, G.ico, '#ffe9f4', 0, 1.34, 0.2, 1.2, 0.95, 1.2, 0, 0, 0, 'glow');
+      for (let i = 0; i < 3; i++) {
+        const x = -0.62 + i * 0.62;
+        p(root, G.ico, i === 1 ? '#ffd7ea' : '#d9ecff', x, 1.02, -0.62, 0.26, 0.36, 0.26);
+        p(root, G.octa, i === 1 ? '#ff8ac4' : '#63f2ff', x, 1.4, -0.66, 0.1, 0.14, 0.08, 0, 0, 0, 'glow');
+      }
+      const halo = p(root, G.torus, '#ffcf6a', 0, 2.5, 0.2, 0.9, 0.9, 0.9, Math.PI / 2, 0, 0, 'glow');
+      a.spin.push(halo);
+      const heart = grp(root, 0, 3.05, 0.2);
+      p(heart, G.octa, '#ffcf6a', 0, 0, 0, 0.3, 0.42, 0.24, 0, 0, 0, 'glow');
+      a.float.push(heart);
+      break;
+    }
     // MORE_STRUCTURES
     default: {
       p(root, G.box, WOOD, 0, 0.5, 0, 1.2, 1, 1.2);

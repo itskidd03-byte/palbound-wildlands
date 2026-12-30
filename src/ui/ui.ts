@@ -7,6 +7,10 @@ import { hasSave } from '../save';
 import { tutorialView, siegeView, dungeonView, expansionPois } from '../expansions-runtime';
 import { seasonOf, seasonDayOf } from '../expansions';
 import type { Quality, IconShape } from '../types';
+import {
+  WORLD_PRESETS, WORLD_PRESET_BY_KEY, presetWorld, TECH_DEFS, inventoryWeight, sCarryCap,
+  type WorldSettings, type WorldSettingKey, type WorldPresetKey,
+} from '../frontier';
 
 export interface BossInfo { name: string; level: number; hp: number; maxHp: number; kind: string }
 
@@ -48,6 +52,11 @@ export class UI {
   codexFilter: CodexFilter = 'all';
   codexSel: string | null = null;
   settingsFrom = 'menu';
+  menuWorld: WorldSettings = presetWorld('balanced');
+  worldFrom: 'menu' | 'pause' | 'settings' = 'menu';
+  activeFarmId: string | undefined;
+  techCat = 'all';
+  codexPage = 0;
 
   private root!: HTMLElement;
   private loadingEl!: HTMLElement; private loadText!: HTMLElement; private loadBar!: HTMLElement;
@@ -104,8 +113,10 @@ export class UI {
             <div class="bar-row"><span>HP</span><div class="hud-bar hp"><i id="hud-hp"></i></div><em id="hud-hp-text">100/100</em></div>
             <div class="bar-row"><span>STA</span><div class="hud-bar sta"><i id="hud-sta"></i></div><em id="hud-sta-text"></em></div>
             <div class="bar-row"><span>FOOD</span><div class="hud-bar food"><i id="hud-food"></i></div><em id="hud-food-text"></em></div>
+            <div class="bar-row"><span>WATER</span><div class="hud-bar thirst"><i id="hud-thirst"></i></div><em id="hud-thirst-text"></em></div>
             <div class="xpbar"><i id="hud-xp"></i></div>
             <div class="gold-line" title="Gold Coins"><span class="gold-ico">●</span><b id="hud-gold">0</b><span class="gold-label">GOLD</span></div>
+            <div class="weight-line" id="hud-weight" title="Pack weight. Change Carry Weight in World Settings.">Pack 0 kg</div>
           </div>
           <div class="objective panel-glass" id="hud-objective">
             <span class="obj-tag" id="hud-obj-tag">Objective 1/18</span>
@@ -140,6 +151,8 @@ export class UI {
             <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
             <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
             <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
+            <button class="hud-btn" data-panel="tech"><b>TECH</b><small>T</small></button>
+            <button class="hud-btn" id="ride-btn" data-action="mount_toggle" title="Ride your companion Pal with a compatible saddle (F)"><b id="ride-btn-label">RIDE</b><small>F</small></button>
             <button class="hud-btn" data-action="pause_open"><b>MENU</b><small>Esc</small></button>
           </div>
         </div>
@@ -162,6 +175,8 @@ export class UI {
           <div class="touch-actions">
             <button class="tbtn run" data-touch="sprint" id="tbtn-run">RUN</button>
             <button class="tbtn" data-touch="jump">JUMP</button>
+            <button class="tbtn" data-touch="descend">DOWN</button>
+            <button class="tbtn" data-touch="mount">RIDE</button>
             <button class="tbtn" data-touch="use">USE</button>
             <button class="tbtn" data-touch="dodge">DODGE</button>
             <button class="tbtn" data-touch="interact">E</button>
@@ -185,7 +200,7 @@ export class UI {
           </div>
           <p class="menu-tag">Explore a living 512-block open world. Visit villages, trade for gold, build automated mines with your Pals, fight roaming bandits and survive the night.</p>
           <div class="menu-chips">
-            <span>512×512 world</span><span>Living villages &amp; traders</span><span>Gold economy</span><span>Resource mines</span><span>Bandit camps</span><span>Dynamic events</span><span>180 Pals</span><span>12 biomes</span><span>Night raids</span>
+            <span>512×512 world</span><span>3,600+ base Pals</span><span>Recursive hybrid breeding</span><span>Land, water &amp; flying mounts</span><span>Technology tree</span><span>26 world sliders &amp; presets</span><span>Wheat &amp; crop farming</span><span>Living villages &amp; traders</span><span>Dynamic events</span><span>12 biomes</span><span>Night raids</span>
           </div>
           <div class="menu-actions">
             <button id="btn-continue" class="btn primary big hidden" data-action="continue">▶ Continue Adventure</button>
@@ -193,6 +208,12 @@ export class UI {
               <input id="seed-input" type="text" maxlength="48" placeholder="World seed or PALB-SEED-… code" autocomplete="off" spellcheck="false" />
               <button class="btn primary big" data-action="start_new">New World</button>
               <button class="btn icon-btn" data-action="random_seed" title="Random seed" aria-label="Random seed">⟳</button>
+            </div>
+            <div class="menu-world">
+              <span class="menu-world-label">World preset</span>
+              <div class="filter-row wrap">${WORLD_PRESETS.map(p => `<button class="chip wp-chip ${this.menuWorld.preset === p.key ? 'on' : ''}" data-action="menu_preset" data-arg="${p.key}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join('')}</div>
+              <small class="menu-world-desc" id="menu-world-desc">${esc(WORLD_PRESET_BY_KEY[this.menuWorld.preset]?.desc || '')}</small>
+              <button class="btn ghost small" data-panel="world">⚙ Customize World Sliders</button>
             </div>
           </div>
           <div class="menu-links">
@@ -248,11 +269,9 @@ export class UI {
       if (!t) return;
       if (t === this.wrapEl) { this.closePanel(); return; }
       if (t.closest('[data-ui-close]')) { this.closePanel(); return; }
-      // The panel sheet itself carries data-panel="<name>"; only launchers outside it open a panel.
-      if (!t.closest('#panel-wrap')) {
-        const panelBtn = t.closest('[data-panel]') as HTMLElement | null;
-        if (panelBtn) { const nm = panelBtn.dataset.panel; if (nm) this.openPanel(nm); return; }
-      }
+      // The panel sheet itself carries data-panel="<name>"; any other element with data-panel (HUD, menu, or buttons inside a panel) opens that panel.
+      const panelBtn = t.closest('[data-panel]') as HTMLElement | null;
+      if (panelBtn && panelBtn !== this.sheetEl) { const nm = panelBtn.dataset.panel; if (nm) this.openPanel(nm); return; }
       const actEl = t.closest('[data-action]') as HTMLElement | null;
       if (actEl) { this.handleAction(actEl.dataset.action || '', actEl.dataset.arg || '', actEl); return; }
     });
@@ -269,6 +288,8 @@ export class UI {
       } else if (t.matches('[data-slider="sens"]')) {
         this.game.onUiAction('sensitivity', (t as HTMLInputElement).value);
         const v = document.getElementById('sens-val'); if (v) v.textContent = `${(+t.value).toFixed(1)}×`;
+      } else if (t.matches('[data-slider="world"]')) {
+        this.setWorldSlider((t as HTMLInputElement).dataset.key as WorldSettingKey, Number((t as HTMLInputElement).value));
       } else if (t.id === 'bag-search') {
         this.bagSearch = (t as HTMLInputElement).value;
         this.bagPage = 0;
@@ -427,6 +448,32 @@ export class UI {
         if (a && b) g.onUiAction('breed', `${arg}|${a}|${b}`);
         return;
       }
+      case 'breed_fac_btn': {
+        const a = (document.getElementById('breed-a-' + arg) as HTMLSelectElement | null)?.value;
+        const b = (document.getElementById('breed-b-' + arg) as HTMLSelectElement | null)?.value;
+        if (a && b) g.onUiAction('breed_assign', `${arg}|${a}|${b}`);
+        return;
+      }
+      case 'codex_page': this.codexPage = Math.max(0, this.codexPage + (Number(arg) || 0)); this.resetScroll = false; this.audioClick(); this.renderPanel(); return;
+      case 'tech_cat': this.techCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'menu_preset': {
+        this.menuWorld = presetWorld(arg as WorldPresetKey, this.menuWorld);
+        g.audio.click();
+        document.querySelectorAll<HTMLElement>('.menu-world .wp-chip').forEach(c => c.classList.toggle('on', c.dataset.arg === this.menuWorld.preset));
+        const lbl = document.getElementById('menu-world-desc'); if (lbl) lbl.textContent = WORLD_PRESET_BY_KEY[this.menuWorld.preset]?.desc || '';
+        return;
+      }
+      case 'world_preset': {
+        if (this.editingWorld()) g.onUiAction('world_preset', arg);
+        else { this.menuWorld = presetWorld(arg as WorldPresetKey, this.menuWorld); g.audio.click(); this.renderPanel(); }
+        return;
+      }
+      case 'world_back': {
+        if (this.worldFrom === 'settings' && g.state && g.mode !== 'menu') this.openPanel('settings');
+        else if (this.worldFrom === 'pause' && g.state && g.mode !== 'menu') this.openPanel('pause');
+        else this.closePanel();
+        return;
+      }
       case 'rename_btn': {
         const uid = actEl.dataset.uid || '';
         const inp = document.getElementById('rename-' + uid) as HTMLInputElement | null;
@@ -442,6 +489,18 @@ export class UI {
       default:
         g.onUiAction(action, arg);
     }
+  }
+
+  /** True when the World Settings panel edits the running world instead of the new-world setup. */
+  editingWorld(): boolean { return this.panel === 'world' && !!this.game.state && this.game.mode !== 'menu'; }
+  setWorldSlider(key: WorldSettingKey, val: number): void {
+    if (!key) return;
+    const g = this.game, v = clamp(Math.round(val), 0, 100);
+    if (this.editingWorld() && g.state) g.onUiAction('world_slider', `${key}|${v}`);
+    else { this.menuWorld.values[key] = v; this.menuWorld.preset = 'custom'; }
+    const out = document.getElementById('ws-val-' + key); if (out) out.textContent = String(v);
+    const ws = this.editingWorld() && g.state ? g.state.settings.world : this.menuWorld;
+    document.querySelectorAll<HTMLElement>('[data-wp-chip]').forEach(c => c.classList.toggle('on', c.dataset.wpChip === (ws?.preset || 'custom')));
   }
 
   private audioClick(): void { this.game.audio.click(); }
@@ -583,9 +642,12 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string } = {}): void {
     const g = this.game;
-    if (!g.state && name !== 'help' && name !== 'settings') return;
+    if (!g.state && name !== 'help' && name !== 'settings' && name !== 'world') return;
+    if (name === 'world') this.worldFrom = this.panel && this.panel !== 'world' ? (this.panel === 'settings' ? 'settings' : 'pause') : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
+    if (name === 'farm') { this.activeFarmId = opts.farmId; this.activeBaseId = opts.baseId ?? this.activeBaseId; }
+    if (name === 'pals' && opts.tab === 'breed') this.codexPage = 0;
     if (name === 'trade') this.activeTraderId = opts.traderId;
     if (name === 'village') this.activeVillageId = opts.poiId;
     if (name === 'mine') this.activeMineId = opts.mineId;
@@ -724,6 +786,14 @@ export class UI {
         }
       }
     }
+    if (this.panel === 'tech' && g.state) {
+      const r = g.state.research, barEl = document.getElementById('tech-research-bar'), txt = document.getElementById('tech-research-text');
+      if (r && barEl) {
+        const td = TECH_DEFS[r.techId]; const total = Math.max(1, td?.research || 1); const left = Math.max(0, r.endsAt - g.state.worldTime);
+        barEl.style.width = `${clamp((1 - left / total) * 100, 0, 100).toFixed(1)}%`;
+        if (txt) txt.textContent = `${td?.name || r.techId} · ${Math.ceil(left)}s left`;
+      }
+    }
     if (this.panel) return;
 
     const st = g.state, p = st.player;
@@ -736,6 +806,12 @@ export class UI {
     setT('hud-hp-text', `${Math.ceil(p.hp)}/${p.maxHp}`);
     setW('hud-sta', p.stamina); setT('hud-sta-text', `${Math.round(p.stamina)}`);
     setW('hud-food', p.hunger); setT('hud-food-text', `${Math.round(p.hunger)}%`);
+    setW('hud-thirst', p.thirst ?? 100); setT('hud-thirst-text', `${Math.round(p.thirst ?? 100)}%`);
+    const packW = inventoryWeight(st.inv), capW = sCarryCap(st);
+    setT('hud-weight', Number.isFinite(capW) ? `Pack ${packW.toFixed(1)} / ${Math.round(capW)} kg${packW > capW ? ' · OVERWEIGHT' : ''}` : `Pack ${packW.toFixed(1)} kg · unlimited carry`);
+    document.getElementById('hud-weight')?.classList.toggle('over', Number.isFinite(capW) && packW > capW);
+    setT('ride-btn-label', g.mount ? 'DISMOUNT' : 'RIDE');
+    document.getElementById('ride-btn')?.classList.toggle('on', !!g.mount);
     const xpNeed = 60 + (p.level - 1) * 45;
     setW('hud-xp', (p.xp / Math.max(1, xpNeed)) * 100);
     setT('hud-lvl', String(p.level));

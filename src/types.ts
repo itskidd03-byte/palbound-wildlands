@@ -1,3 +1,5 @@
+import type { WorldSettings } from './frontier';
+import type { PalSpecies } from './paldata';
 export type Element = 'grass' | 'water' | 'fire' | 'earth' | 'electric' | 'ice' | 'dark' | 'flying' | 'neutral';
 export type Job = 'kindling' | 'watering' | 'planting' | 'generating' | 'handiwork' | 'lumbering' | 'mining' | 'medicine' | 'cooling' | 'transporting' | 'farming';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'sword' | 'hammer' | 'bow' | 'crossbow';
@@ -9,7 +11,7 @@ export type IconShape =
   | 'furnace' | 'table' | 'chest' | 'bed' | 'farm' | 'gear' | 'flame' | 'tower' | 'trap' | 'incubator' | 'bolt' | 'drop' | 'star' | 'machine';
 
 export interface Cost { item: string; count: number }
-export interface Settings { quality: Quality; sound: boolean; sensitivity: number; invertY?: boolean; deathBag?: boolean }
+export interface Settings { quality: Quality; sound: boolean; sensitivity: number; invertY?: boolean; deathBag?: boolean; world?: WorldSettings }
 export interface GroundLoot { id: string; x: number; y: number; z: number; items: Record<string, number>; expireAt?: number; death?: boolean }
 export interface PalInstance {
   uid: string;
@@ -33,6 +35,8 @@ export interface PalInstance {
   workXp?: number;
   eggMove?: string;
   alpha?: boolean;
+  // genetics expansion: mutations carried by hatched/captured hybrids
+  mutations?: string[];
 }
 export interface EggData {
   id: string;
@@ -43,6 +47,11 @@ export interface EggData {
   readyAt: number;
   parentNames: string[];
   eggMove?: string;
+  // genetics expansion
+  generation?: number;
+  mutations?: string[];
+  facility?: string;
+  hybrid?: boolean;
 }
 export interface BaseData {
   id: string;
@@ -55,6 +64,7 @@ export interface BaseData {
   eggs: EggData[];
   lastTick: number;
   protectedUntil?: number;
+  stockTimers?: Record<string, number>;
 }
 export interface StructureData {
   id: string;
@@ -78,11 +88,20 @@ export interface StructureData {
   // cache loot and personal storage chest contents
   loot?: Record<string, number>;
   stock?: Record<string, number>;
+  // farming & breeding expansion
+  timers?: Record<string, number>;
+  planted?: boolean;
+  cropKey?: string;
+  breedA?: string;
+  breedB?: string;
+  breedStart?: number;
+  breedEnd?: number;
+  breedTier?: number;
 }
 export interface PlayerState {
   x: number; y: number; z: number;
   yaw: number; camYaw: number; camPitch: number;
-  hp: number; maxHp: number; stamina: number; hunger: number;
+  hp: number; maxHp: number; stamina: number; hunger: number; thirst: number;
   xp: number; level: number;
   respawnX: number; respawnY: number; respawnZ: number;
 }
@@ -108,6 +127,7 @@ export interface Stats {
   ordersDone: number;
   dungeonsCleared: number;
   siegesSurvived: number;
+  hybridsBred: number;
 }
 export interface TraderState {
   kind: string;
@@ -180,4 +200,10 @@ export interface GameState {
   seenItems: string[];
   newItems: string[];
   groundLoot: GroundLoot[];
+  // genetics, mounts, technology and world settings expansion
+  hybrids: Record<string, PalSpecies>;
+  tech: string[];
+  techPoints: number;
+  research: { techId: string; endsAt: number } | null;
+  foodTimers: Record<string, number>;
 }

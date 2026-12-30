@@ -132,11 +132,12 @@ export interface ItemDef {
   category: 'resource' | 'block' | 'tool' | 'weapon' | 'food' | 'sphere' | 'armor' | 'misc';
   placeBlock?: number;
   tool?: ToolDef;
-  food?: { hunger: number; heal: number };
+  food?: { hunger: number; heal: number; thirst?: number };
   armor?: number;
   sphere?: { tier: number; mult: number };
   arrow?: number;
   wood?: boolean;
+  saddle?: string;
 }
 
 const ITEMS_LIST: ItemDef[] = [];
@@ -177,16 +178,31 @@ for (const [id, name, c1, c2] of [
 item('magma', 'Magma Block', 'cube', '#4a1f1a', '#ff7a2e', 99, 'block', { placeBlock: B.MAGMA });
 // Plants & food ---------------------------------------------------------------
 item('fiber', 'Plant Fiber', 'fiber', '#77bd4a', '#d8ef8e', 99, 'resource');
-item('berries', 'Wild Berries', 'berry', '#d83a55', '#58b44a', 99, 'food', { food: { hunger: 12, heal: 4 }, desc: 'Eat raw. Restores a little hunger and health.' });
+item('berries', 'Wild Berries', 'berry', '#d83a55', '#58b44a', 99, 'food', { food: { hunger: 12, heal: 4, thirst: 5 }, desc: 'Eat raw. Restores a little hunger, thirst and health.' });
 item('wheat', 'Wheat', 'seed', '#d9b24b', '#f7e39a', 99, 'resource');
 item('cotton', 'Cotton', 'fiber', '#f2f3ee', '#c9e7cb', 99, 'resource');
 item('mushroom', 'Glowcap Mushroom', 'herb', '#9b65d6', '#ffe2b8', 99, 'food', { food: { hunger: 8, heal: 3 } });
 item('healing_herb', 'Healing Herb', 'herb', '#43c66d', '#d5ffd8', 99, 'resource');
 item('medicinal_flower', 'Medicinal Flower', 'herb', '#f08bbe', '#fff0a8', 99, 'resource');
 item('seeds', 'Crop Seeds', 'seed', '#b2c95a', '#fff0b3', 99, 'resource');
-item('vegetables', 'Wild Vegetables', 'food', '#ef8a3c', '#8ad35a', 99, 'food', { food: { hunger: 20, heal: 6 } });
+item('vegetables', 'Wild Vegetables', 'food', '#ef8a3c', '#8ad35a', 99, 'food', { food: { hunger: 20, heal: 6, thirst: 6 } });
+// Farm crops (grown in Farm Plots from Crop Seeds; wheat is the breeding food)
+item('tomato', 'Tomato', 'berry', '#e0422f', '#ff9a6a', 99, 'food', { food: { hunger: 14, heal: 4, thirst: 10 }, desc: 'A juicy farm tomato. Restores hunger and a little thirst.' });
+item('lettuce', 'Lettuce', 'herb', '#67c857', '#d4f59a', 99, 'food', { food: { hunger: 10, heal: 3, thirst: 12 }, desc: 'Crisp lettuce leaves. Light and thirst-quenching.' });
+item('potato', 'Potato', 'food', '#b98a4e', '#f0d29a', 99, 'food', { food: { hunger: 18, heal: 2 }, desc: 'A hearty farm potato. Fills the belly.' });
 item('meat', 'Raw Meat', 'meat', '#d36b68', '#ffd7c9', 99, 'food', { food: { hunger: 8, heal: 0 }, desc: 'Cook it at a cooking station for a much better meal.' });
-item('cooked_meat', 'Cooked Meat', 'meat', '#b66a3c', '#ffd08a', 99, 'food', { food: { hunger: 36, heal: 12 } });
+item('cooked_meat', 'Cooked Meat', 'meat', '#b66a3c', '#ffd08a', 99, 'food', { food: { hunger: 36, heal: 12, thirst: 4 } });
+// Mount gear (saddles, harnesses and hybrid equipment) --------------------------
+for (const [id, name, c1, c2, desc] of [
+  ['basic_saddle', 'Basic Saddle', '#a9754a', '#e3bb8a', 'A simple leather saddle. Equip it in your bag to ride compatible land mounts with F.'],
+  ['fast_harness', 'Fast Riding Harness', '#d9b24b', '#fff0a2', 'A light racing harness. Land mounts run faster while you ride them.'],
+  ['reinforced_saddle', 'Reinforced Saddle', '#8f9ba8', '#dbe5ee', 'A reinforced saddle for stronger land mounts. More speed and stamina.'],
+  ['heavy_saddle', 'Heavy Saddle', '#5d6975', '#a8b6c4', 'An armoured combat saddle for the strongest land mounts.'],
+  ['water_saddle', 'Water Saddle', '#3a8fce', '#8fe0ff', 'A floating water saddle. Water Pals can carry you across rivers, lakes and oceans.'],
+  ['flying_saddle', 'Flying Saddle', '#8fb5d6', '#e8f7ff', 'A flying saddle. Flying Pals can take off, climb, sprint and land while you ride.'],
+  ['elemental_saddle', 'Advanced Elemental Saddle', '#b58cff', '#63f2ff', 'Fits any mount with two or more elements. Fast and stamina-efficient.'],
+  ['hybrid_saddle', 'Hybrid Mount Equipment', '#ff8ac4', '#ffe27a', 'Special mount equipment for bred hybrids. The best speed and stamina.'],
+] as [string, string, string, string, string][]) item(id, name, 'hide', c1, c2, 1, 'misc', { saddle: id, desc });
 // Creature materials ----------------------------------------------------------
 for (const [id, name, shape, c1, c2] of [
   ['hide', 'Hide', 'hide', '#a9754a', '#e3bb8a'], ['fur', 'Soft Fur', 'fiber', '#e6d7bf', '#fff7e8'],
@@ -374,6 +390,18 @@ recipe('charcoal_bulk', 'charcoal', 4, [W(1)], 'furnace', 'Smelting', 6, 0.9, 'b
 recipe('pal_alloy_bulk', 'pal_alloy', 1, [{ item: 'steel_ingot', count: 2 }, { item: 'pal_essence', count: 1 }, { item: 'amethyst', count: 2 }], 'assembler', 'Smelting', 24, 1.5, 'blueprint_alloy');
 recipe('improved_sphere_bulk', 'improved_sphere', 2, [{ item: 'stone', count: 6 }, { item: 'pal_essence', count: 1 }, { item: 'grass_shard', count: 2 }], 'pal_gear', 'Pal Spheres', 18, 1.1, 'blueprint_spheres');
 recipe('advanced_sphere_bulk', 'advanced_sphere', 2, [{ item: 'iron_ingot', count: 3 }, { item: 'pal_essence', count: 2 }, { item: 'fire_shard', count: 2 }, { item: 'water_shard', count: 2 }], 'pal_gear', 'Pal Spheres', 30, 1.3, 'blueprint_spheres');
+// Farming: crop seeds from berries and wheat (wheat feeds breeding)
+recipe('seeds_from_berries', 'seeds', 2, [{ item: 'berries', count: 2 }], 'hand', 'Farming', 2, 0.4);
+recipe('seeds_from_wheat', 'seeds', 3, [{ item: 'wheat', count: 2 }], 'hand', 'Farming', 2, 0.4);
+// Mount gear crafting recipes (Pal Gear Workbench)
+recipe('saddle_basic', 'basic_saddle', 1, [{ item: 'hide', count: 3 }, { item: 'cloth', count: 2 }, W(3), { item: 'fiber', count: 4 }], 'pal_gear', 'Mount Gear', 18, 1.2);
+recipe('saddle_fast', 'fast_harness', 1, [{ item: 'cloth', count: 3 }, { item: 'feather', count: 4 }, { item: 'hide', count: 2 }, { item: 'fiber', count: 6 }], 'pal_gear', 'Mount Gear', 18, 1.2);
+recipe('saddle_reinforced', 'reinforced_saddle', 1, [{ item: 'hide', count: 5 }, { item: 'iron_ingot', count: 3 }, { item: 'cloth', count: 3 }], 'pal_gear', 'Mount Gear', 26, 1.4);
+recipe('saddle_heavy', 'heavy_saddle', 1, [{ item: 'iron_ingot', count: 6 }, { item: 'steel_ingot', count: 2 }, { item: 'hide', count: 5 }, { item: 'pal_alloy', count: 1 }], 'pal_gear', 'Mount Gear', 40, 1.6);
+recipe('saddle_water', 'water_saddle', 1, [{ item: 'hide', count: 3 }, { item: 'cloth', count: 2 }, { item: 'scale', count: 4 }, { item: 'water_shard', count: 2 }], 'pal_gear', 'Mount Gear', 28, 1.4);
+recipe('saddle_flying', 'flying_saddle', 1, [{ item: 'feather', count: 6 }, { item: 'flying_shard', count: 3 }, { item: 'cloth', count: 3 }, { item: 'hide', count: 2 }], 'pal_gear', 'Mount Gear', 40, 1.6);
+recipe('saddle_elemental', 'elemental_saddle', 1, [{ item: 'pal_alloy', count: 2 }, { item: 'elemental_organ', count: 2 }, { item: 'fire_shard', count: 2 }, { item: 'water_shard', count: 2 }], 'pal_gear', 'Mount Gear', 55, 1.8);
+recipe('saddle_hybrid', 'hybrid_saddle', 1, [{ item: 'pal_alloy', count: 3 }, { item: 'monster_core', count: 1 }, { item: 'pal_essence', count: 4 }, { item: 'legendary_ore', count: 1 }], 'pal_gear', 'Mount Gear', 70, 2.0);
 export const RECIPES: Recipe[] = RECIPES_LIST;
 export const RECIPE_MAP: Record<string, Recipe> = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 
@@ -386,7 +414,7 @@ export interface StructureDef {
   shape: IconShape; c1: string; c2: string;
   work?: Job[]; radius?: number; height?: number; station?: StationType; cycle?: number; inputs?: Cost[]; outputs?: { item: string; count: number }[];
 }
-export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Automation' | 'Mining' | 'Defense' | 'Storage';
+export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Breeding' | 'Automation' | 'Mining' | 'Defense' | 'Storage';
 
 const sdef = (type: string, name: string, cat: BuildCategory, cost: Cost[], shape: IconShape, c1: string, c2: string, desc: string, extra: Partial<StructureDef> = {}): StructureDef => ({ type, name, cat, cost, shape, c1, c2, desc, ...extra });
 
@@ -424,6 +452,13 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('healing_station', 'Pal Healing Station', 'Pal', [{ item: 'stone', count: 6 }, { item: 'healing_herb', count: 4 }, { item: 'pal_essence', count: 1 }], 'potion', '#7ff0c3', '#e7fff5', 'Slowly heals deployed base Pals when they rest nearby.', {}),
   sdef('breeding_facility', 'Breeding Facility', 'Pal', [W(8), { item: 'planks', count: 8 }, { item: 'fiber', count: 6 }, { item: 'cloth', count: 4 }], 'egg', '#e7c59a', '#f5a4c4', 'Pair two stored Pals to produce an egg.', {}),
   sdef('incubator', 'Incubator', 'Pal', [{ item: 'glass', count: 4 }, { item: 'iron_ingot', count: 2 }, { item: 'planks', count: 4 }], 'incubator', '#8adcf0', '#fff0b3', 'Hatches eggs into new Pals with inherited traits.', {}),
+  // Breeding facilities (unlocked through the technology tree)
+  sdef('breeding_pen', 'Basic Breeding Pen', 'Breeding', [W(8), { item: 'planks', count: 8 }, { item: 'fiber', count: 6 }, { item: 'cloth', count: 3 }], 'egg', '#e7c59a', '#f5a4c4', 'Pair two stored Pals and feed them 2 Wheat. After a breeding cycle they lay a physical egg that inherits both parents and makes a new hybrid species. Needs an incubator nearby in the base.', {}),
+  sdef('breeding_farm', 'Advanced Breeding Farm', 'Breeding', [W(12), { item: 'planks', count: 14 }, { item: 'iron_ingot', count: 3 }, { item: 'cloth', count: 6 }, { item: 'wheat', count: 4 }], 'farm', '#d9b24b', '#ffb0d0', 'Faster breeding farm with better food troughs. Shorter cycles and a small mutation chance bonus.', {}),
+  sdef('genetics_lab', 'Hybrid Genetics Laboratory', 'Breeding', [{ item: 'glass', count: 8 }, { item: 'iron_ingot', count: 6 }, { item: 'ancient_crystal', count: 2 }, { item: 'pal_essence', count: 2 }], 'crystal', '#8fe0ff', '#ff9ad6', 'Spliced breeding lab. Faster hybrid breeding and a higher mutation chance for unusual traits.', {}),
+  sdef('incubation_facility', 'Egg Incubation Facility', 'Breeding', [{ item: 'glass', count: 6 }, { item: 'iron_ingot', count: 4 }, { item: 'planks', count: 6 }, { item: 'cloth', count: 2 }], 'incubator', '#8adcf0', '#ffd0f0', 'Large egg incubation facility. Stores more eggs and hatches them automatically when the world Egg Hatching Time slider is instant.', {}),
+  sdef('mutation_chamber', 'Genetic Mutation Chamber', 'Breeding', [{ item: 'glass', count: 6 }, { item: 'amethyst', count: 4 }, { item: 'pal_alloy', count: 2 }, { item: 'elemental_organ', count: 1 }], 'bolt', '#b58cff', '#63f2ff', 'Radiant mutation chamber. Very fast breeding cycles and the best common mutation chance.', {}),
+  sdef('elite_breeding_center', 'Elite Breeding Center', 'Breeding', [{ item: 'pal_alloy', count: 4 }, { item: 'stone_bricks', count: 12 }, { item: 'monster_core', count: 1 }, { item: 'ancient_crystal', count: 4 }], 'star', '#ffcf6a', '#ff8ad0', 'Elite breeding center. Fastest cycles, highest mutation chance and better hybrid quality for generation 3+ hybrids.', {}),
   sdef('training_station', 'Training Dummy', 'Pal', [W(6), { item: 'stone', count: 6 }, { item: 'cloth', count: 2 }], 'tower', '#b9884f', '#d9a683', 'Trains base Pals, improving their attack and defense.', {}),
   sdef('turret', 'Pal Defense Turret', 'Defense', [{ item: 'iron_ingot', count: 8 }, { item: 'planks', count: 4 }, { item: 'copper_ingot', count: 4 }], 'bolt', '#6c7a86', '#67e0ff', 'Automatically fires at hostile zombies. Powered Pals make it fire faster.', {}),
   sdef('spike_trap', 'Spike Trap', 'Defense', [W(4), { item: 'iron_ingot', count: 2 }], 'trap', '#8b9199', '#e8e0d2', 'Hurts zombies that walk over it.', {}),
@@ -435,7 +470,7 @@ export const STRUCTURE_LIST: StructureDef[] = [
 ];
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
-export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Automation', 'Mining', 'Defense', 'Storage'];
+export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Breeding', 'Automation', 'Mining', 'Defense', 'Storage'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
   ['planks', B.PLANKS, 'Wood', 'Simple wooden planks for shelters and floors.', 'cube', '#b9884f', '#d9aa6a'],
   ['oak_log', B.OAK_LOG, 'Wood', 'A sturdy oak log block.', 'log', '#8a5a32', '#6b9d3f'], ['pine_log', B.PINE_LOG, 'Wood', 'A pine log block.', 'log', '#6e4a32', '#2f6b44'],

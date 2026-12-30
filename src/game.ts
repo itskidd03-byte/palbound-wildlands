@@ -7,9 +7,20 @@ import {
   type BuildEntry, type Recipe, type ToolDef, type StructureDef,
 } from './data';
 import {
-  PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY,
-  type PalSpecies,
+  PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY, registerHybridSpecies,
+  type PalSpecies, type MountKind,
 } from './paldata';
+import { breedOffspring, MUTATION_BY_ID } from './genetics';
+import {
+  FARM_CROPS, SADDLES, SADDLE_BY_ITEM, saddleFits, BREED_FACILITIES, INCUBATOR_TYPES, MAX_EGGS_PER_BASE,
+  BREED_FOOD_ITEM, BREED_FOOD_COST, TECH_DEFS, TECH_LIST, techUnlocked, structureTechLock, recipeTechLock, starterTechIds,
+  WORLD_PRESET_BY_KEY, defaultWorldSettings, setWsVal, wsVal, normalizeWorldSettings, presetWorld,
+  sCarryCap, inventoryWeight, itemWeight, isPerishable, PERISHABLE, markPerishable, sPerishableLife,
+  sHungerMul, sThirstMul, sStaminaDrain, sStaminaRegen, sEggHatchSec, sDurabilityMul, sPlayerDamageMul, sEnemyDamageMul,
+  sWildAggroMul, sBanditAggroMul, sZombieSpawnMul, sNightDangerMul, sYieldMul, sRespawnMul, sPalWorkMul, sPalHungerMul,
+  sPalStaminaDrain, sPalStaminaRegen, sBreedingMul, sMutationMul, sCaptureMul, sBossMul, sXpMul, sGoldMul, sRaidMul, sPopMul,
+  type WorldPresetKey, type WorldSettingKey, type SaddleDef,
+} from './frontier';
 import { World, type VoxelHit, type POI } from './world';
 import {
   buildPlayerModel, buildPalModel, buildZombieModel, buildHumanModel, buildToolMesh, animateCreature, makeGhost, G,
@@ -84,14 +95,6 @@ const STATION_RECIPES: Record<string, { input?: [string, number][]; output: [str
   cooler: { output: [['ice_shard', 1]], cycle: 12, label: 'gathering ice shards' },
   assembler: { input: [['steel_ingot', 1], ['pal_essence', 1], ['ancient_crystal', 1]], output: [['pal_alloy', 1]], cycle: 9, label: 'forging Pal Alloy' },
 };
-const FARM_CROPS: { item: string; count: number; name: string; bonus?: string }[] = [
-  { item: 'berries', count: 4, name: 'Wild Berries', bonus: 'seeds' },
-  { item: 'wheat', count: 4, name: 'Wheat', bonus: 'seeds' },
-  { item: 'vegetables', count: 3, name: 'Vegetables' },
-  { item: 'cotton', count: 3, name: 'Cotton' },
-  { item: 'healing_herb', count: 3, name: 'Healing Herb' },
-  { item: 'medicinal_flower', count: 2, name: 'Medicinal Flower' },
-];
 const BASE_NAMES = ['Wildhaven', 'Emberwatch', 'Tidegarden', 'Skyhold', 'Mosslight', 'Starfall Keep'];
 const ZOMBIE_NAMES: Record<ZombieType, string> = {
   standard: 'Zombie', fast: 'Runner', armored: 'Armored Zombie', poison: 'Blight Zombie', explosive: 'Blast Zombie',
@@ -187,6 +190,9 @@ export class Game {
   siege: { week: number; total: number; spawned: number; spawnT: number; baseId: string; endsAt: number } | null = null;
   dungeonRun: { key: string; name: string; x: number; y: number; z: number; wave: number; totalWaves: number; toSpawn: number; spawned: number; spawnT: number; clears: number; startedAt: number; endsAt: number; aliveCheckT: number; portal: boolean; lastX: number; lastZ: number } | null = null;
   storm = false; tutorialMoved = false; tutorialT = 0;
+  // mount system runtime (player rides a deployed companion Pal)
+  mount: { palUid: string; kind: MountKind; saddle: string; speed: number; stamina: number; maxStamina: number; flying: boolean; grounded: boolean; vy: number; name: string; modelH: number } | null = null;
+  private spoilT = 0; private thirstT = 0;
 
   // input
   keys = new Set<string>();
@@ -358,7 +364,9 @@ export class Game {
         this.world.importMods(saved.modifications || []);
       } else {
         this.state = createNewState(seed, quality, this.world.spawn);
+        if (this.ui.menuWorld) this.state.settings.world = JSON.parse(JSON.stringify(this.ui.menuWorld));
       }
+      this.mount = null;
       this.applySettings();
       this.placedKeys = new Set(this.state.placed);
       // restore structures and bases, or spawn loot caches for a new world
@@ -458,7 +466,7 @@ export class Game {
     for (const m of [...this.wildMobs, ...this.zombies, ...this.npcs, ...this.palMobs.values()]) this.removeMob(m);
     this.wildMobs = []; this.zombies = []; this.npcs = []; this.palMobs.clear();
     this.event = null; this.eventNextT = 38; this.npcSpawnT = 2; this.distantT = 0;
-    this.siege = null; this.dungeonRun = null;
+    this.siege = null; this.dungeonRun = null; this.mount = null;
     for (const p of this.projectiles) this.scene.remove(p.group);
     this.projectiles = [];
     for (const f of this.fxs) this.scene.remove(f.mesh);
@@ -559,6 +567,8 @@ export class Game {
       case 'KeyI': case 'Tab': this.ui.openPanel('inventory'); break;
       case 'KeyP': this.ui.openPanel('pals'); break;
       case 'KeyM': this.ui.openPanel('pals', { tab: 'base' }); break;
+      case 'KeyF': this.toggleMount(); break;
+      case 'KeyT': this.ui.openPanel('tech'); break;
       case 'KeyE': this.interact(); break;
       case 'KeyC': this.throwSphere(); break;
       case 'KeyR': if (this.placing) this.rotatePlacing(); else this.quickUseSelected(); break;
@@ -596,6 +606,9 @@ export class Game {
     const now = performance.now() / 1000;
     this.state.sessionTime += dt;
     this.state.worldTime += dt;
+    this.updateResearch();
+    this.spoilT -= dt;
+    if (this.spoilT <= 0) { this.spoilT = 1.0; this.updateSpoilage(); }
     this.hurtFlashT = Math.max(0, this.hurtFlashT - dt);
     this.hurtIFrames = Math.max(0, this.hurtIFrames - dt);
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
@@ -658,6 +671,8 @@ export class Game {
   private updatePlayer(dt: number): void {
     const p = this.state.player;
     const t = performance.now() / 1000;
+    if (this.mount) { this.updateMount(dt); return; }
+    const stamDrain = sStaminaDrain(this.state), stamRegen = sStaminaRegen(this.state);
     let ix = this.joy.x, iz = this.joy.y;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) iz += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) iz -= 1;
@@ -679,13 +694,20 @@ export class Game {
     let speed = wantSprint ? 6.9 : 4.45;
     if (inWater) speed *= 0.62;
     if (p.hunger <= 0) speed *= 0.82;
-    if (wantSprint) p.stamina = Math.max(0, p.stamina - dt * 8.5);
-    else p.stamina = Math.min(100, p.stamina + dt * (moving ? 8 : 14));
+    if (p.thirst <= 0) speed *= 0.9;
+    // carry weight: overweight explorers slow down (0 setting removes the limit entirely)
+    const capW = sCarryCap(this.state);
+    if (Number.isFinite(capW)) {
+      const usedW = inventoryWeight(this.state.inv);
+      if (usedW > capW) speed *= Math.max(0.42, 1 - ((usedW - capW) / Math.max(1, capW)) * 0.75);
+    }
+    if (wantSprint) p.stamina = Math.max(0, p.stamina - dt * 8.5 * stamDrain);
+    else p.stamina = Math.min(100, p.stamina + dt * (moving ? 8 : 14) * stamRegen);
     let dx = 0, dz = 0;
     if (this.dodgeT > 0) {
       this.dodgeT -= dt;
       dx = this.dodgeX * 11 * dt; dz = this.dodgeZ * 11 * dt;
-      p.stamina = Math.max(0, p.stamina - dt * 6);
+      p.stamina = Math.max(0, p.stamina - dt * 6 * stamDrain);
     } else if (moving) {
       dx = mx * speed * dt; dz = mz * speed * dt;
       const targetYaw = Math.atan2(-mx, -mz);
@@ -698,7 +720,8 @@ export class Game {
     // jump / swim
     const jumpHeld = this.keys.has('Space') || this.keys.has('Jump');
     if (this.jumpQueued) {
-      if (!inWater && this.onGround && p.stamina >= 4) { this.playerVel.y = 7.9; p.stamina -= 4; this.onGround = false; }
+      const jCost = 4 * stamDrain;
+      if (!inWater && this.onGround && p.stamina >= jCost) { this.playerVel.y = 7.9; p.stamina -= jCost; this.onGround = false; }
       this.jumpQueued = false;
     }
     if (inWater) {
@@ -736,11 +759,17 @@ export class Game {
     // hazards
     this.lavaT -= dt;
     if (inLava && this.lavaT <= 0) { this.lavaT = 0.65; this.hurtPlayer(9, 'lava'); }
-    // hunger, regeneration, starvation
-    p.hunger = Math.max(0, p.hunger - dt * (wantSprint ? 0.19 : 0.115));
-    if (p.hunger > 55 && p.hp < p.maxHp && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + dt * 0.3);
+    // hunger, thirst, regeneration and starvation (each follows its world setting)
+    const hungerMul = sHungerMul(this.state), thirstMul = sThirstMul(this.state);
+    if (hungerMul <= 0) p.hunger = 100;
+    else p.hunger = Math.max(0, p.hunger - dt * (wantSprint ? 0.19 : 0.115) * hungerMul);
+    if (thirstMul <= 0) p.thirst = 100;
+    else p.thirst = Math.max(0, p.thirst - dt * (wantSprint ? 0.16 : 0.085) * thirstMul);
+    if (p.hunger > 55 && p.thirst > 25 && p.hp < p.maxHp && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + dt * 0.3);
     this.starveT -= dt;
-    if (p.hunger <= 0 && this.starveT <= 0) { this.starveT = 1.6; this.hurtPlayer(2, 'hunger'); }
+    if (hungerMul > 0 && p.hunger <= 0 && this.starveT <= 0) { this.starveT = 1.6; this.hurtPlayer(2, 'hunger'); }
+    this.thirstT -= dt;
+    if (thirstMul > 0 && p.thirst <= 0 && this.thirstT <= 0) { this.thirstT = 2.2; this.hurtPlayer(1.6, 'thirst'); }
     if (p.y < 0) this.hurtPlayer(50, 'void');
     // model
     const pm = this.playerModel;
@@ -769,7 +798,7 @@ export class Game {
   }
 
   tryDodge(): void {
-    if (this.mode !== 'playing' || this.ui.modalOpen || this.dodgeCd > 0) return;
+    if (this.mode !== 'playing' || this.ui.modalOpen || this.dodgeCd > 0 || this.mount) return;
     const p = this.state.player;
     if (p.stamina < 12 || !this.onGround) return;
     let ix = this.joy.x, iz = this.joy.y;
@@ -788,8 +817,16 @@ export class Game {
     if (this.mode !== 'playing' || this.hurtIFrames > 0 || this.dodgeT > 0) return;
     const p = this.state.player;
     if (p.hp <= 0) return;
+    // world settings: Player Damage Taken scales everything; Enemy Damage scales hostile hits; Night Danger boosts undead at night
+    let mul = sPlayerDamageMul(this.state);
+    if (mul <= 0) return;
+    const hostile = _source === 'pal' || _source === 'zombie' || _source === 'bandit' || _source === 'explosion';
+    if (hostile) mul *= sEnemyDamageMul(this.state);
+    if (this.isNight && (_source === 'zombie' || _source === 'explosion')) mul *= sNightDangerMul(this.state);
+    const scaled = dmg * mul;
+    if (scaled <= 0) return;
     const armor = this.state.equipment.armor ? (ITEMS[this.state.equipment.armor]?.armor || 0) : 0;
-    const real = Math.max(1, dmg - armor * 0.65);
+    const real = Math.max(1, scaled - armor * 0.65);
     p.hp = Math.max(0, p.hp - real);
     this.hurtIFrames = 0.4; this.hurtFlashT = 0.45;
     this.audio.hurt(); this.ui.hurtFlash();
@@ -826,14 +863,30 @@ export class Game {
 
   addXp(amount: number): void {
     const p = this.state.player;
-    p.xp += amount;
+    p.xp += amount * sXpMul(this.state);
     let need = 60 + (p.level - 1) * 45;
     while (p.xp >= need) {
       p.xp -= need; p.level++; p.maxHp += 8; p.hp = Math.min(p.maxHp, p.hp + 12);
+      this.state.techPoints += 2;
       need = 60 + (p.level - 1) * 45;
-      this.audio.levelUp(); this.ui.toast(`Level up! You reached level ${p.level}. Max health increased.`, 'good');
+      this.audio.levelUp(); this.ui.toast(`Level up! You reached level ${p.level}. Max health increased. +2 technology points.`, 'good');
       this.burst(this.state.player.x, this.state.player.y + 1.2, this.state.player.z, '#ffe27a', 12, 3.5);
     }
+  }
+
+  palTechAtkMul(): number { return techUnlocked(this.state, 'pal_combat_training') ? 1.12 : 1; }
+  addTechPoints(n: number, silent = true): void {
+    if (!this.state || n <= 0) return;
+    this.state.techPoints += n;
+    if (!silent) this.ui.toast(`+${n} technology point${n > 1 ? 's' : ''}. Press T to open the Technology tree.`, 'good');
+  }
+
+  /** Raid Frequency setting: 0 = no raids, 1-79 = every other night, 80+ = every night. */
+  raidAllowedTonight(): boolean {
+    const w = wsVal(this.state, 'raidFrequency');
+    if (w <= 0) return false;
+    if (w >= 80) return true;
+    return this.dayNumber % 2 === 0;
   }
 
   private updateExploration(_dt: number): void {
@@ -888,7 +941,7 @@ export class Game {
       if (raid.active) this.endRaid(this.raidSpawned >= this.raidToSpawn && this.zombies.filter(z => z.raid).length === 0);
       raid.warned = false;
     }
-    if (this.isNight && !raid.active && !raid.warned && this.hour >= 19.25 && this.dayNumber >= 2 && this.dayNumber % 2 === 0 && raid.lastDay !== this.dayNumber && this.state.bases.length > 0) {
+    if (this.isNight && !raid.active && !raid.warned && this.hour >= 19.25 && this.dayNumber >= 2 && this.raidAllowedTonight() && raid.lastDay !== this.dayNumber && this.state.bases.length > 0) {
       raid.warned = true; raid.day = this.dayNumber;
       this.ui.toast('Raid scouts sighted! Zombies attack your base at 20:00. Ready defenses and combat Pals!', 'error');
       this.audio.raid();
@@ -1168,7 +1221,13 @@ export class Game {
     this.setTargetText(label);
     // interaction prompt
     let prompt: string | null = null;
-    if (this.placing) {
+    if (this.mount) {
+      const mt = this.mount;
+      const ctl = mt.kind === 'flying'
+        ? (mt.flying ? 'Space climb · Q descend / land · Shift sprint flight' : 'Space take off · walk with WASD')
+        : mt.kind === 'water' ? 'Move into water to swim · Shift fast swim · Space jump' : 'Space jump · Shift sprint';
+      prompt = `Riding ${mt.name} (${mt.kind}) · ${ctl} · Stamina ${Math.round(mt.stamina)}/${mt.maxStamina} · ${this.isTouch ? 'RIDE' : 'F'} dismount`;
+    } else if (this.placing) {
       prompt = this.isTouch ? `PLACE: build  ·  ROTATE  ·  B/CANCEL to stop` : `Left click / Right click: build  ·  R: rotate  ·  B or Esc: cancel`;
     } else if (nearNpc) {
       const verb = nearNpc.npcType?.startsWith('trader') ? 'Trade with' : 'Talk to';
@@ -1188,11 +1247,12 @@ export class Game {
     if (type === 'loot_cache') return 'Search';
     if (type === 'storage_chest') return 'Open';
     if (type === 'bed') return 'Rest in';
-    if (type === 'farm_plot') return 'Change crop on';
+    if (type === 'farm_plot') return 'Tend';
     if (STRUCTURE_DEFS[type]?.station && type !== 'workbench') return 'Craft at';
     if (type === 'workbench') return 'Craft at';
     if (type === 'expedition_portal') return 'Enter';
-    if (type === 'feed_box' || type === 'breeding_facility' || type === 'incubator' || type === 'healing_station' || type === 'training_station') return 'Manage';
+    if (BREED_FACILITIES[type] || INCUBATOR_TYPES.includes(type)) return 'Manage breeding at';
+    if (type === 'feed_box' || type === 'healing_station' || type === 'training_station') return 'Manage';
     return null;
   }
 
@@ -1273,7 +1333,8 @@ export class Game {
     this.burst(x + 0.5, y + 0.5, z + 0.5, blockColor(id), 7, 2.6);
     this.audio.breakBlock(def.tool === 'pickaxe');
     if (def.drop) {
-      const n = def.drop.min + Math.floor(Math.random() * (def.drop.max - def.drop.min + 1));
+      const yMul = sYieldMul(this.state);
+      const n = Math.round((def.drop.min + Math.floor(Math.random() * (def.drop.max - def.drop.min + 1))) * Math.max(0, yMul));
       if (n > 0 && (def.drop.chance === undefined || Math.random() < def.drop.chance)) this.addItemOrDrop(def.drop.item, n, x + 0.5, y, z + 0.5, false);
     }
     if (id >= B.OAK_LOG && id <= B.ANCIENT_LOG) { this.state.stats.woodGathered++; this.unlock('wood'); }
@@ -1311,6 +1372,8 @@ export class Game {
     if (this.mode !== 'playing' || !this.world) return;
     const entry = BUILD_ENTRIES.find(e => e.kind === kind && e.id === id);
     if (!entry) return;
+    const lock = kind === 'structure' ? structureTechLock(this.state, id) : null;
+    if (lock) { this.throttledToast(`Research ${lock.name} in the Technology tree (T) to build ${entry.name}.`, 'techlock', 2000, 'error'); this.audio.error(); return; }
     if (this.ui.modalOpen) this.ui.closePanel();
     this.cancelPlacing();
     let ghost: THREE.Object3D; let ghostMat: THREE.MeshBasicMaterial;
@@ -1427,6 +1490,8 @@ export class Game {
         baseId = this.createBase(pl.tx, pl.ty, pl.tz);
       } else baseId = this.assignBaseFor(pl.tx, pl.tz, pl.ty);
       const data: StructureData = { id: uid(), type: pl.id, x: pl.tx, y: pl.ty, z: pl.tz, rot: pl.rot, baseId };
+      if (pl.id === 'farm_plot') { data.planted = false; data.crop = 0; data.cropKey = FARM_CROPS[0].key; data.progress = 0; }
+      if (pl.id === 'storage_chest') data.timers = {};
       if (isMineType(pl.id)) {
         const info = MINE_INFO[pl.id];
         const base = baseId ? this.state.bases.find(b => b.id === baseId) : undefined;
@@ -1603,9 +1668,22 @@ export class Game {
     if (!def || count <= 0) return 0;
     const inv = this.state.inv;
     const cur = inv[id] || 0;
-    const add = Math.min(count, Math.max(0, def.stack - cur));
+    let add = Math.min(count, Math.max(0, def.stack - cur));
     if (add <= 0) { if (!silent) this.throttledToast(`Stack full: ${def.name}.`, 'stackfull'); return 0; }
+    // carry weight: block pickups when the pack is full (0 setting = unlimited)
+    const capW = sCarryCap(this.state);
+    if (Number.isFinite(capW)) {
+      const wEach = itemWeight(id);
+      const used = inventoryWeight(inv);
+      const fits = Math.max(0, Math.floor((capW - used + 0.001) / Math.max(0.05, wEach)));
+      if (fits < add) add = fits;
+      if (add <= 0) {
+        if (!silent) this.throttledToast(`Too heavy! Your pack carries ${used.toFixed(1)} / ${Math.round(capW)} kg. Drop items or change Carry Weight in World Settings.`, 'tooheavy', 2000, 'error');
+        return 0;
+      }
+    }
     inv[id] = cur + add;
+    if (isPerishable(id)) markPerishable(this.state, inv, id, this.state.foodTimers, this.state.worldTime);
     const st = this.state;
     if (!st.seenItems.includes(id) && !st.newItems.includes(id)) st.newItems.push(id);
     this.autoHotbar(id);
@@ -1724,7 +1802,9 @@ export class Game {
     const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
     if (!this.removeItem(item, n)) return;
     s.data.stock ||= {};
+    s.data.timers ||= {};
     s.data.stock[item] = (s.data.stock[item] || 0) + n;
+    markPerishable(this.state, s.data.stock, item, s.data.timers, this.state.worldTime);
     this.throttledToast(`Stored ${n} ${def.name}.`, 'cheststore', 900, 'good');
     this.ui.refreshIfOpen();
     this.saveGame(false);
@@ -1739,7 +1819,9 @@ export class Game {
       if (!d || n <= 0 || (d.category !== 'resource' && d.category !== 'block')) continue;
       if (!this.removeItem(id, n)) continue;
       s.data.stock ||= {};
+      s.data.timers ||= {};
       s.data.stock[id] = (s.data.stock[id] || 0) + n;
+      markPerishable(this.state, s.data.stock, id, s.data.timers, this.state.worldTime);
       moved += n; kinds++;
     }
     if (moved > 0) { this.audio.craft(); this.ui.toast(`Stored ${moved} materials (${kinds} stacks) in the chest.`, 'good'); this.ui.refreshIfOpen(); this.saveGame(false); }
@@ -1840,12 +1922,17 @@ export class Game {
     const def = ITEMS[id];
     if (!def || (this.state.inv[id] || 0) <= 0) return;
     this.markSeen(id);
+    if (def.saddle) {
+      this.throttledToast('Saddles are equipped automatically when you ride a compatible Pal. Keep it in your bag, make the Pal your companion, then press F (or Pals → Ride).', 'saddleinfo', 2400, 'info');
+      return;
+    }
     if (def.food) {
       const p = this.state.player;
       if (def.food.hunger <= 0 && p.hp >= p.maxHp - 0.5) { this.throttledToast('You are not hurt enough to need that.', 'full'); return; }
-      if (def.food.hunger > 0 && p.hunger >= 99.5 && p.hp >= p.maxHp - 0.5) { this.throttledToast('You are full.', 'full'); return; }
+      if (def.food.hunger > 0 && p.hunger >= 99.5 && p.hp >= p.maxHp - 0.5 && (def.food.thirst || 0) <= 0) { this.throttledToast('You are full.', 'full'); return; }
       this.removeItem(id, 1);
       p.hunger = Math.min(100, p.hunger + def.food.hunger);
+      if (def.food.thirst) p.thirst = Math.min(100, p.thirst + def.food.thirst);
       if (def.food.heal > 0) p.hp = Math.min(p.maxHp, p.hp + def.food.heal);
       this.audio.eat(); this.unlock('ate');
       this.burst(p.x, p.y + 1.3, p.z, '#9fe37a', 5, 1.3, 0.4);
@@ -1882,6 +1969,10 @@ export class Game {
   private useDurability(id: string, amount: number): void {
     const def = ITEMS[id];
     if (!def?.tool) return;
+    // one shared durability slider for every tool and weapon: 0 = never loses durability
+    const durMul = sDurabilityMul(this.state);
+    if (durMul <= 0) return;
+    amount *= durMul;
     const cur = (this.state.durability[id] ?? def.tool.durability) - amount;
     if (cur <= 0) {
       delete this.state.durability[id];
@@ -1921,6 +2012,8 @@ export class Game {
   canCraftRecipe(recipe: Recipe): { ok: boolean; reason: string } {
     const def = ITEMS[recipe.out.item];
     if (!def) return { ok: false, reason: 'Unknown item' };
+    const tl = recipeTechLock(this.state, recipe.id);
+    if (tl) return { ok: false, reason: `Research ${tl.name} in the Technology tree (T)` };
     if (recipe.blueprint && !this.state.blueprints.includes(recipe.blueprint)) return { ok: false, reason: 'Blueprint needed (buy it from a traveling merchant)' };
     if (recipe.station !== 'hand' && !this.stationNear(recipe.station)) return { ok: false, reason: `Build a ${STRUCTURE_LIST.find(s => s.station === recipe.station)?.name || recipe.station} and stand near it` };
     if (def.stack === 1 && (this.state.inv[recipe.out.item] || 0) >= 1) return { ok: false, reason: 'Already owned' };
@@ -2000,13 +2093,14 @@ export class Game {
     const npc = this.nearestNpc;
     if (npc && npc.hp > 0) { this.interactNpc(npc); return; }
     const s = this.nearestStruct;
-    if (!s) return;
+    if (!s) { this.tryDrinkWater(); return; }
     const type = s.data.type;
     if (isMineType(type)) { this.audio.door(); this.ui.openPanel('mine', { mineId: s.data.id }); return; }
     if (type === 'loot_cache') { this.openLoot(s); return; }
     if (type === 'storage_chest') { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
-    if (type === 'farm_plot') { this.cycleFarmCrop(s); return; }
+    if (type === 'farm_plot') { this.audio.door(); this.ui.openPanel('farm', { farmId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'bed') { this.sleepInBed(s); return; }
+    if (BREED_FACILITIES[type] || INCUBATOR_TYPES.includes(type)) { this.audio.door(); this.ui.openPanel('pals', { tab: 'breed', baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'palbox') { this.audio.door(); this.ui.openPanel('pals', { tab: 'base', baseId: s.data.baseId }); return; }
     if (type === 'expedition_portal') { EXR.startDungeonRun(this, null); return; }
     const def = STRUCTURE_DEFS[type];
@@ -2418,44 +2512,102 @@ export class Game {
     this.ui.refreshIfOpen();
   }
 
+  breedFoodAvailable(base: BaseData): boolean {
+    return (base.stock[BREED_FOOD_ITEM] || 0) + (this.state.inv[BREED_FOOD_ITEM] || 0) >= BREED_FOOD_COST;
+  }
+  private consumeBreedFood(base: BaseData): boolean {
+    let need = BREED_FOOD_COST;
+    const fromStock = Math.min(need, base.stock[BREED_FOOD_ITEM] || 0);
+    if (fromStock > 0) {
+      base.stock[BREED_FOOD_ITEM] -= fromStock;
+      if (base.stock[BREED_FOOD_ITEM] <= 0) delete base.stock[BREED_FOOD_ITEM];
+      need -= fromStock;
+    }
+    if (need > 0) {
+      if ((this.state.inv[BREED_FOOD_ITEM] || 0) >= need) { this.removeItem(BREED_FOOD_ITEM, need); need = 0; }
+    }
+    return need === 0;
+  }
+  private baseHasIncubator(baseId: string): boolean {
+    return [...this.structs.values()].some(s => s.data.baseId === baseId && INCUBATOR_TYPES.includes(s.data.type));
+  }
+  private idleBreedingFacility(baseId: string): StructInst | null {
+    const list = [...this.structs.values()].filter(s => s.data.baseId === baseId && BREED_FACILITIES[s.data.type]);
+    list.sort((a, b) => BREED_FACILITIES[b.data.type].tier - BREED_FACILITIES[a.data.type].tier);
+    for (const s of list) {
+      if (s.data.breedA && s.data.breedB && (s.data.breedEnd || 0) > this.state.worldTime) continue;
+      return s;
+    }
+    return null;
+  }
+  /** Legacy breed button: uses the best idle breeding facility in the base. */
   startBreed(baseId: string, uidA: string, uidB: string): void {
     const base = this.state.bases.find(b => b.id === baseId);
     if (!base) return;
+    const fac = this.idleBreedingFacility(base.id);
+    if (!fac) {
+      const any = [...this.structs.values()].some(s => s.data.baseId === base.id && BREED_FACILITIES[s.data.type]);
+      this.throttledToast(any ? 'All breeding facilities here are busy. Wait for the current egg to be laid.' : 'Build a breeding facility here first: Breeding Pen, Breeding Farm, Genetics Lab, Mutation Chamber or Elite Breeding Center.', 'breed', 2200);
+      return;
+    }
+    this.assignBreeding(fac.data.id, uidA, uidB);
+  }
+  /** Starts a timed breeding job. Needs 2 Wheat (base storage first, then your bag) and an incubator in the base. */
+  assignBreeding(facilityId: string, uidA: string, uidB: string): void {
+    const s = this.structs.get(facilityId);
+    const def = s ? BREED_FACILITIES[s.data.type] : undefined;
+    if (!s || !def) return;
+    const base = this.state.bases.find(b => b.id === s.data.baseId);
+    if (!base) { this.throttledToast('Breeding facilities must stand inside a Palbox territory.', 'breed'); return; }
+    if (sBreedingMul(this.state) <= 0) { this.throttledToast('Breeding is disabled: Pal Breeding Speed is 0 in World Settings.', 'breed'); return; }
     const a = this.state.pals.find(p => p.uid === uidA), b = this.state.pals.find(p => p.uid === uidB);
     if (!a || !b || a.uid === b.uid) { this.throttledToast('Choose two different Pals from the Palbox.', 'breed'); return; }
-    if (a.location !== 'box' || b.location !== 'box') { this.throttledToast('Both parents must be stored in the Palbox (not deployed). ', 'breed'); return; }
-    const hasFacility = [...this.structs.values()].some(s => s.data.type === 'breeding_facility' && s.data.baseId === base.id);
-    const hasIncubator = [...this.structs.values()].some(s => s.data.type === 'incubator' && s.data.baseId === base.id);
-    if (!hasFacility || !hasIncubator) { this.throttledToast('This base needs a Breeding Facility and an Incubator.', 'breed'); return; }
-    if (base.eggs.length >= 6) { this.throttledToast('The incubator is full. Hatch an egg first.', 'breed'); return; }
+    if (a.location !== 'box' || b.location !== 'box') { this.throttledToast('Both parents must be stored in the Palbox (not deployed as companion or workers).', 'breed'); return; }
+    if (s.data.breedA && s.data.breedB && (s.data.breedEnd || 0) > this.state.worldTime) { this.throttledToast(`${def.name} is busy breeding. ${Math.ceil((s.data.breedEnd || 0) - this.state.worldTime)}s left.`, 'breed'); return; }
+    if (base.eggs.length >= MAX_EGGS_PER_BASE) { this.throttledToast('Egg storage is full. Hatch an egg first.', 'breed'); return; }
+    if (!this.baseHasIncubator(base.id)) { this.throttledToast('Build an Incubator or Egg Incubation Facility in this base to hatch eggs.', 'breed'); return; }
+    if (!this.consumeBreedFood(base)) { this.throttledToast(`Breeding needs ${BREED_FOOD_COST} Wheat. Grow wheat in a Farm Plot, or keep wheat in base storage or your bag.`, 'breed', 2400); return; }
     const sa = PAL_BY_ID[a.speciesId], sb = PAL_BY_ID[b.speciesId];
-    const speciesId = Math.random() < 0.5 ? a.speciesId : b.speciesId;
-    const elements = [...new Set([sa.elements[0], sb.elements[0], sa.elements[0], sb.elements[0]])] as Element[];
-    const traits: string[] = [];
-    for (const t of [...(a.traits || []), ...(b.traits || [])]) if (!traits.includes(t) && Math.random() < 0.55 && traits.length < 3) traits.push(t);
-    if (Math.random() < 0.18) { const pool = PAL_TRAITS.map(t => t.id).filter(t => !traits.includes(t)); if (pool.length && traits.length < 3) traits.push(pool[Math.floor(Math.random() * pool.length)]); }
-    // egg move inheritance from parents, with a small chance of a new move
-    let eggMove: string | undefined;
-    const movePool = [a.eggMove, b.eggMove].filter(Boolean) as string[];
-    if (movePool.length && Math.random() < 0.7) eggMove = movePool[Math.floor(Math.random() * movePool.length)];
-    if (!eggMove && Math.random() < 0.1) eggMove = EX.EGG_MOVE_IDS[Math.floor(Math.random() * EX.EGG_MOVE_IDS.length)];
-    const egg: EggData = {
-      id: uid(), speciesId, elements, traits, level: Math.max(1, Math.floor(((a.level + b.level) / 2) * 0.8) + 1),
-      readyAt: this.state.worldTime + 30, parentNames: [`${this.palDisplayName(a)} Lv.${a.level}`, `${this.palDisplayName(b)} Lv.${b.level}`], eggMove,
-    };
-    base.eggs.push(egg);
-    this.audio.palCry(sa.elements[0]);
-    this.ui.toast(`An egg was laid by ${this.palDisplayName(a)} and ${this.palDisplayName(b)}. It will be ready in 30 seconds.${eggMove ? ` Egg move: ${EX.eggMoveName(eggMove)}.` : ''}`, 'good');
-    this.addXp(15);
+    const duration = def.seconds / Math.max(0.25, sBreedingMul(this.state));
+    s.data.breedA = a.uid; s.data.breedB = b.uid; s.data.breedStart = this.state.worldTime; s.data.breedEnd = this.state.worldTime + duration;
+    s.data.breedTier = def.tier;
+    s.data.status = `Breeding ${this.palDisplayName(a)} × ${this.palDisplayName(b)}`;
+    this.audio.palCry(sa?.elements[0] || 'neutral');
+    this.ui.toast(`${this.palDisplayName(a)} and ${this.palDisplayName(b)} are breeding in the ${def.name}. Egg ready in ${Math.ceil(duration)}s.`, 'good');
     this.ui.refreshIfOpen();
   }
-
+  private completeBreeding(s: StructInst, base: BaseData): void {
+    const a = this.state.pals.find(p => p.uid === s.data.breedA), b = this.state.pals.find(p => p.uid === s.data.breedB);
+    const def = BREED_FACILITIES[s.data.type];
+    s.data.breedA = undefined; s.data.breedB = undefined; s.data.breedStart = undefined; s.data.breedEnd = undefined;
+    if (!a || !b) { s.data.status = 'Breeding stopped (parent missing)'; return; }
+    const res = breedOffspring(a, b, { worldTime: this.state.worldTime, mutationMul: sMutationMul(this.state) * (1 + (def?.mutationBonus || 0) * 2), tier: def?.tier || 1 });
+    registerHybridSpecies(res.species);
+    this.state.hybrids[res.species.id] = res.species;
+    const sp = res.species;
+    const egg: EggData = {
+      id: uid(), speciesId: sp.id, elements: res.elements, traits: res.traits,
+      level: Math.max(1, Math.floor(((a.level + b.level) / 2) * 0.8) + 1),
+      readyAt: this.state.worldTime + sEggHatchSec(this.state),
+      parentNames: [`${this.palDisplayName(a)} Lv.${a.level}`, `${this.palDisplayName(b)} Lv.${b.level}`],
+      eggMove: res.eggMove, generation: res.generation, mutations: res.mutations, facility: s.data.type, hybrid: true,
+    };
+    base.eggs.push(egg);
+    this.state.stats.hybridsBred++;
+    s.data.status = `Laid egg: ${sp.name} (Gen ${res.generation})`;
+    this.audio.palCry(sp.elements[0]); this.audio.levelUp();
+    const mut = res.mutations.length ? ` Mutation: ${res.mutations.map(m => MUTATION_BY_ID[m]?.name || m).join(', ')}.` : '';
+    this.ui.toast(`${sp.name} egg laid (Gen ${res.generation} hybrid from ${this.palDisplayName(a)} + ${this.palDisplayName(b)}).${mut} Place it in the incubator to hatch.`, 'good');
+    this.addXp(20);
+    this.ui.refreshIfOpen();
+  }
   hatchEgg(baseId: string, eggId: string): void {
     const base = this.state.bases.find(b => b.id === baseId);
     if (!base) return;
     const idx = base.eggs.findIndex(e => e.id === eggId);
     if (idx < 0) return;
     const egg = base.eggs[idx];
+    if (!this.baseHasIncubator(base.id)) { this.ui.toast('Build an Incubator or Egg Incubation Facility in this base to hatch eggs.', 'error'); return; }
     if (this.state.worldTime < egg.readyAt) { this.ui.toast(`The egg is still warming. ${Math.ceil(egg.readyAt - this.state.worldTime)}s left.`, 'info'); return; }
     const sp = PAL_BY_ID[egg.speciesId];
     if (!sp) { base.eggs.splice(idx, 1); return; }
@@ -2463,17 +2615,20 @@ export class Game {
     const pal: PalInstance = {
       uid: uid(), speciesId: egg.speciesId, name: sp.name, level: egg.level, xp: 0, hp: stats.hp, maxHp: stats.hp,
       traits: egg.traits, elements: egg.elements, gender: Math.random() < 0.5 ? 'M' : 'F', morale: 85, hunger: 85,
-      location: 'box', job: 'auto', eggMove: egg.eggMove, workLv: 1, workXp: 0,
+      location: 'box', job: 'auto', eggMove: egg.eggMove, workLv: 1, workXp: 0, mutations: egg.mutations?.length ? [...egg.mutations] : undefined,
     };
     this.state.pals.push(pal);
     base.eggs.splice(idx, 1);
     this.state.stats.hatches++;
+    const first = !((this.state.codex[sp.id]?.caught || 0) > 0);
     this.state.codex[sp.id] = { seen: true, caught: (this.state.codex[sp.id]?.caught || 0) + 1 };
     this.unlock('hatched');
+    const tp = sp.hybrid ? 2 : 0; if (tp) this.addTechPoints(tp, true);
     this.addXp(50);
     this.audio.levelUp(); this.audio.palCry(egg.elements[0] || 'neutral');
     this.burst(base.x, base.y + 1.4, base.z, '#ffd8f0', 12, 2.4, 0.7);
-    this.ui.toast(`The egg hatched into ${sp.name} Lv.${egg.level}! It is in your Palbox.`, 'good');
+    const mutTxt = egg.mutations?.length ? ` Mutations: ${egg.mutations.map(m => MUTATION_BY_ID[m]?.name || m).join(', ')}.` : '';
+    this.ui.toast(`The egg hatched into ${sp.name} Lv.${egg.level}${sp.hybrid ? ` (Gen ${sp.generation} hybrid${first ? ', new discovery' : ''})` : ''}! It is in your Palbox.${mutTxt}${tp ? ' +2 tech points.' : ''}`, 'good');
     this.ui.refreshIfOpen();
   }
 
@@ -2537,8 +2692,7 @@ export class Game {
 
   private spawnWildPal(opts: { species?: PalSpecies; x?: number; z?: number; level?: number; boss?: boolean; temper?: Temperament; eventTag?: string; baby?: boolean; homeX?: number; homeZ?: number; quiet?: boolean } = {}): Mob | null {
     if (!this.world || !this.state) return null;
-    const q = QUALITY_SETTINGS[this.state.settings.quality];
-    if (!opts.x && this.wildMobs.length >= q.wildPals) return null;
+    if (!opts.x && this.wildMobs.length >= this.wildCap()) return null;
     const p = this.state.player;
     for (let tries = 0; tries < 12; tries++) {
       let x: number, z: number, top: number | null;
@@ -2558,10 +2712,13 @@ export class Game {
       const distFromSpawn = Math.hypot(x - this.world.spawn.x, z - this.world.spawn.z);
       let level = opts.level ?? (2 + Math.floor(distFromSpawn / 46) + Math.floor(this.dayNumber * 0.65) + Math.floor(Math.random() * 3));
       level = clamp(level, 2, 60);
-      const boss = opts.boss ?? ((sp.rarity === 3 && Math.random() < 0.5) || (this.dayNumber >= 2 && Math.random() < 0.014));
+      // boss difficulty setting: 0 disables bosses, 50 = standard, 100 = very strong
+      const bossAllowed = wsVal(this.state, 'bossDifficulty') > 0;
+      const boss = bossAllowed && (opts.boss ?? ((sp.rarity === 3 && Math.random() < 0.5) || (this.dayNumber >= 2 && Math.random() < 0.014)));
       if (boss && opts.level === undefined) level = Math.min(62, level + 4);
       const stats = palStats({ speciesId: sp.id, level, traits: [] });
-      const bosss = boss ? (sp.rarity === 3 ? 2.8 : 3.4) : opts.baby ? 0.55 : 1;
+      const bossMul = sBossMul(this.state);
+      const bosss = boss ? (sp.rarity === 3 ? 2.8 : 3.4) * bossMul : opts.baby ? 0.55 : 1;
       const model = buildPalModel(sp);
       const scale = boss ? 1.36 : opts.baby ? 0.68 : 1.0;
       model.root.scale.setScalar(scale);
@@ -2572,7 +2729,7 @@ export class Game {
       const temper: Temperament = opts.temper ?? (boss ? 'aggressive' : opts.baby ? 'peaceful' : palTemperament(sp));
       const m: Mob = {
         uid: `w_${uid()}`, kind: 'wildpal', speciesId: sp.id, species: sp, name: boss ? `Alpha ${sp.name}` : sp.name,
-        level, hp: Math.round(stats.hp * bosss), maxHp: Math.round(stats.hp * bosss), atk: stats.atk * (boss ? 1.5 : 1), def: stats.def, spd: stats.spd, workSpeed: stats.work,
+        level, hp: Math.round(stats.hp * bosss), maxHp: Math.round(stats.hp * bosss), atk: stats.atk * (boss ? 1.5 * bossMul : 1), def: stats.def, spd: stats.spd, workSpeed: stats.work,
         elements: [...sp.elements], traits: [], x, y: top, z, yaw, group: model.root, model, height: model.height * scale,
         state: 'roam', stateTimer: 0, attackCd: 0, thinkTimer: Math.random() * 2, homeX: opts.homeX ?? x, homeZ: opts.homeZ ?? z, targetX: x, targetZ: z, moveX: 0, moveZ: 0,
         aggro: false, aggroUntil: 0, boss, rarity: sp.rarity, jobOverride: 'auto', workStuck: 0, combatUntil: 0, knockX: 0, knockZ: 0, fuse: 0, blockCd: 0, alertedUntil: 0, raid: false, idleTimer: 0, splash: 0,
@@ -2628,9 +2785,10 @@ export class Game {
     }
     this.wildSpawnT -= dt;
     if (this.wildSpawnT <= 0) {
-      this.wildSpawnT = 1.3 + Math.random() * 1.5;
-      const cap = QUALITY_SETTINGS[this.state.settings.quality].wildPals;
-      if (this.wildMobs.length < cap) {
+      const pop = sPopMul(this.state);
+      this.wildSpawnT = (1.3 + Math.random() * 1.5) / Math.max(0.4, pop);
+      const cap = this.wildCap();
+      if (cap > 0 && this.wildMobs.length < cap) {
         if (Math.random() < 0.2) this.tryWildReproduce();
         else this.spawnWildPal();
       }
@@ -2689,10 +2847,11 @@ export class Game {
     if (m.stateTimer > 0) m.stateTimer -= dt;
     if (m.attackCd > 0) m.attackCd -= dt;
     const temper: Temperament = m.temper || 'peaceful';
-    const nightBoost = this.isNight && temper !== 'peaceful' ? 1.25 : 1;
+    const nightBoost = this.isNight && temper !== 'peaceful' ? 1.25 * sNightDangerMul(this.state) : 1;
     // temperament: aggressive and territorial Pals guard their home; peaceful Pals flee from strangers
     if (!m.aggro && Math.abs(m.y - p.y) < 5) {
-      const notice = temper === 'aggressive' ? (this.isNight ? 12 : 7) : temper === 'territorial' ? 5.5 : 3.0;
+      const aggroMul = sWildAggroMul(this.state);
+      const notice = aggroMul <= 0 ? 0 : (temper === 'aggressive' ? (this.isNight ? 12 : 7) : temper === 'territorial' ? 5.5 : 3.0) * Math.min(2.2, aggroMul);
       if (dP < notice) {
         if (temper === 'peaceful') {
           if (m.state !== 'flee') { m.state = 'flee'; m.stateTimer = 3.0; }
@@ -2827,7 +2986,7 @@ export class Game {
     const hpFactor = 1 - (mob.hp / mob.maxHp) * 0.64;
     const lvFactor = clamp(1.14 - Math.max(0, mob.level - this.state.player.level) * 0.022, 0.38, 1.16);
     const rarityFactor = sp.rarity === 3 ? 0.62 : 1;
-    const chance = clamp(sp.captureRate * mult * hpFactor * lvFactor * rarityFactor * (mob.boss ? 0.68 : 1), 0.02, 0.97);
+    const chance = clamp(sp.captureRate * mult * hpFactor * lvFactor * rarityFactor * (mob.boss ? 0.68 : 1) * sCaptureMul(this.state), 0.02, 0.97);
     mob.state = 'capturing'; mob.stateTimer = 1.2; mob.captureOk = Math.random() < chance; mob.captureTier = def?.sphere?.tier || 1;
     const mesh = buildToolMesh(sphereId);
     if (mesh) { mesh.scale.setScalar(0.95); mesh.position.set(mob.x, mob.y + mob.height * 0.5, mob.z); this.scene.add(mesh); mob.captureMesh = mesh; }
@@ -2858,7 +3017,9 @@ export class Game {
       this.state.pals.push(pal);
       EXR.onPalCaptured(this, mob, pal);
       const cd = this.state.codex[sp.id];
+      const firstCatch = !((cd?.caught || 0) > 0);
       this.state.codex[sp.id] = { seen: true, caught: (cd?.caught || 0) + 1 };
+      if (firstCatch) this.addTechPoints(sp.hybrid ? 2 : 1, true);
       this.state.stats.captures++;
       this.unlock('captured');
       if (sp.rarity >= 2 || mob.boss) this.unlock('legendary_caught');
@@ -2978,6 +3139,7 @@ export class Game {
 
   private updatePalWorkers(dt: number, now: number): void {
     for (const m of this.palMobs.values()) {
+      if (this.mount && m.palUid === this.mount.palUid) continue; // ridden companion is driven by updateMount
       m.splash = 0;
       const pal = this.state.pals.find(p => p.uid === m.palUid);
       if (!pal || pal.location === 'box') { this.removePalMob(m.palUid!); continue; }
@@ -3008,7 +3170,7 @@ export class Game {
         if (canApproach && d > 5.5) this.tryMobStep(m, threat.x, threat.z, Math.max(2.2, m.spd * 0.95), dt);
         if (d < 14 && m.attackCd <= 0) {
           m.attackCd = 1.35; m.stateTimer = 0.3;
-          this.spawnOrb(m.x, m.y + m.height * 0.55, m.z, threat, ELEMENT_COLORS[m.elements[0]] || '#8be9fd', m.atk * 0.9 * guardBoost + m.level * 0.5, 'pal');
+          this.spawnOrb(m.x, m.y + m.height * 0.55, m.z, threat, ELEMENT_COLORS[m.elements[0]] || '#8be9fd', (m.atk * 0.9 * guardBoost + m.level * 0.5) * this.palTechAtkMul(), 'pal');
           this.audio.palCry(m.elements[0]);
         }
         this.placeMobModel(m, dt, m.stateTimer > 0 ? 'attack' : 'idle');
@@ -3089,7 +3251,7 @@ export class Game {
       if (d > 4.8) this.tryMobStep(m, threat.x, threat.z, Math.max(2.4, m.spd * 1.0), dt);
       if (d < 14 && m.attackCd <= 0) {
         m.attackCd = 1.1; m.stateTimer = 0.3;
-        this.spawnOrb(m.x, m.y + m.height * 0.55, m.z, threat, ELEMENT_COLORS[m.elements[0]] || '#8be9fd', m.atk * 0.95 + m.level * 0.55, 'pal');
+        this.spawnOrb(m.x, m.y + m.height * 0.55, m.z, threat, ELEMENT_COLORS[m.elements[0]] || '#8be9fd', (m.atk * 0.95 + m.level * 0.55) * this.palTechAtkMul(), 'pal');
         this.audio.palCry(m.elements[0]);
       }
       mode = m.stateTimer > 0 ? 'attack' : 'idle';
@@ -3145,6 +3307,62 @@ export class Game {
     if (got > 0) { base.stock[item] -= got; if (base.stock[item] <= 0) delete base.stock[item]; this.audio.pickup(); this.ui.pickup(`+${got} ${itemName(target)}`); this.ui.refreshIfOpen(); }
   }
 
+  farmSoilOk(s: StructInst): boolean {
+    const d = s.data, bx = Math.floor(d.x), by = Math.floor(d.y), bz = Math.floor(d.z);
+    const ok = (id: number): boolean => id === B.DIRT || id === B.GRASS || id === B.MUD || id === B.MOSSY_STONE;
+    if (ok(this.world.getBlock(bx, by - 1, bz))) return true;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]]) for (let dy = -1; dy <= 0; dy++) if (ok(this.world.getBlock(bx + dx, by + dy, bz + dz))) return true;
+    return false;
+  }
+  farmWaterOk(s: StructInst): boolean {
+    if (this.weatherKind === 'rain' && !this.underground) return true;
+    const d = s.data, bx = Math.floor(d.x), by = Math.floor(d.y), bz = Math.floor(d.z);
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+      if (Math.abs(dx) + Math.abs(dz) > 6) continue;
+      for (let dy = -1; dy <= 2; dy++) if (this.world.getBlock(bx + dx, by + dy, bz + dz) === B.WATER) return true;
+    }
+    return false;
+  }
+  /** Grows a farm plot: needs dirt/grass soil and water nearby (or rain / a Watering Pal). Pals tend, plant, water and harvest automatically. */
+  private tickFarmPlot(s: StructInst, base: BaseData, workers: { mob: Mob; pal: PalInstance }[], dtB: number, bonus: number): void {
+    const def = STRUCTURE_DEFS.farm_plot;
+    const idx = Math.max(0, Math.min(FARM_CROPS.length - 1, s.data.crop || 0));
+    const crop = FARM_CROPS[idx];
+    const ws = workers.filter(w => w.mob.stationId === s.data.id && w.mob.state === 'work').slice(0, 3);
+    const soil = this.farmSoilOk(s);
+    const naturalWater = this.farmWaterOk(s);
+    const palWater = ws.some(w => (this.palSpecies(w.pal).works || []).includes('watering'));
+    const water = naturalWater || palWater;
+    const rainMul = this.weatherKind === 'rain' && !this.underground ? 1.25 : 1;
+    const season = EX.seasonOf(this.state.worldTime);
+    const workMul = sPalWorkMul(this.state);
+    if (s.data.planted === false) {
+      s.data.progress = 0;
+      if (ws.length && workMul > 0) { s.data.planted = true; s.data.status = `Planting ${crop.name}`; }
+      else s.data.status = `Empty plot · ${soil ? 'soil OK' : 'needs dirt/grass soil'} · ${water ? 'water OK' : 'needs water within 4 blocks'} · open the Farm panel (E) to plant ${crop.name}`;
+      return;
+    }
+    const grow = dtB * (soil ? 1 : 0.2) * (water ? 1 : 0.2) * season.crop * rainMul * Math.max(0, sRespawnMul(this.state));
+    let rate = 0;
+    for (const w of ws) rate += w.mob.workSpeed * clamp(w.pal.morale / 100, 0.45, 1.15) * (0.82 + w.pal.level * 0.012) * EX.palWorkMult(w.pal);
+    const palBoost = ws.length > 0 ? Math.max(0.45, rate) * bonus * Math.max(0, workMul) : 0;
+    s.data.progress = clamp((s.data.progress || 0) + (grow + palBoost * dtB) / (def.cycle || 9), 0, 1.3);
+    s.data.status = `${soil ? '' : 'No soil! '}${water ? '' : 'Needs water! '}Growing ${crop.name}${ws.length ? ' · Pals tending' : ' · manual'}${water && !naturalWater ? ' · Pals watering' : ''}`;
+    if ((s.data.progress || 0) >= 1 && ws.length > 0 && workMul > 0) {
+      s.data.progress = 0; s.data.planted = true;
+      const yMul = sYieldMul(this.state);
+      const cnt = Math.max(1, Math.round(crop.count * Math.max(0.5, yMul)));
+      this.addStock(base, crop.item, cnt);
+      if (crop.seedBonus) this.addStock(base, 'seeds', crop.seedBonus);
+      markPerishable(this.state, base.stock, crop.item, base.stockTimers, this.state.worldTime);
+      s.data.status = `Harvested ${crop.name} → storage`;
+      this.unlock('harvested_crop'); this.unlock('pal_worked'); this.unlock('auto_production');
+      this.addXp(3);
+    } else if ((s.data.progress || 0) >= 1) {
+      s.data.status = `${crop.name} is ripe — open the Farm panel (E) to harvest`;
+    }
+  }
+
   private updateBaseTick(_dt: number): void {
     for (const base of this.state.bases) {
       if (this.state.worldTime - base.lastTick < 2) continue;
@@ -3161,30 +3379,19 @@ export class Game {
       for (const s of structs) if (s.data.type === 'generator' && workers.some(w => w.mob.stationId === s.data.id && w.mob.state === 'work')) hasPower = true;
       const warehouses = structs.filter(s => s.data.type === 'warehouse').length;
       const bonus = 1 + Math.min(2, warehouses) * 0.09 + (hasPower ? 0.2 : 0);
+      const workMul = sPalWorkMul(this.state);
       for (const s of structs) {
         const type = s.data.type, def = STRUCTURE_DEFS[type];
+        if (type === 'farm_plot') { this.tickFarmPlot(s, base, workers, dtB, bonus); continue; }
         if (!def?.work) continue;
         if (isMineType(type)) { this.tickMine(s, base, workers, dtB, hasPower, structs); continue; }
         const ws = workers.filter(w => w.mob.stationId === s.data.id && w.mob.state === 'work').slice(0, type === 'farm_plot' ? 3 : 2);
         if (!ws.length) { if (s.data.status !== 'Waiting for a worker') s.data.status = 'Waiting for a worker'; continue; }
         let rate = 0;
         for (const w of ws) rate += w.mob.workSpeed * clamp(w.pal.morale / 100, 0.45, 1.15) * (0.82 + w.pal.level * 0.012) * EX.palWorkMult(w.pal);
-        rate = Math.max(0.45, rate) * bonus;
-        if (type === 'farm_plot') {
-          const crop = FARM_CROPS[(s.data.crop || 0) % FARM_CROPS.length];
-          const season = EX.seasonOf(this.state.worldTime);
-          const rainMul = this.weatherKind === 'rain' && !this.underground ? 1.25 : 1;
-          s.data.status = `Growing ${crop.name} (${season.name} ×${season.crop}${rainMul > 1 ? ', rain +25%' : ''})`;
-          s.data.progress = clamp((s.data.progress || 0) + dtB * rate * season.crop * rainMul / (def.cycle || 9), 0, 1.25);
-          if ((s.data.progress || 0) >= 1) {
-            s.data.progress = 0;
-            this.addStock(base, crop.item, crop.count);
-            if (crop.bonus) this.addStock(base, crop.bonus, 1);
-            s.data.status = `Harvested ${crop.name}`;
-            this.unlock('harvested_crop'); this.unlock('pal_worked'); this.unlock('auto_production');
-            this.addXp(3);
-          }
-        } else if (type === 'generator') {
+        rate = Math.max(0.45, rate) * bonus * workMul;
+        if (workMul <= 0) { s.data.status = 'Pals are resting (Pal Work Speed is 0)'; continue; }
+        if (type === 'generator') {
           s.data.status = 'Powering base (+20% production)'; s.data.progress = ((s.data.progress || 0) + dtB / (def.cycle || 8)) % 1;
           this.unlock('pal_worked'); this.unlock('power_on');
         } else if (type === 'warehouse') {
@@ -3229,18 +3436,25 @@ export class Game {
       if (workers.length) {
         const beds = structs.filter(s => s.data.type === 'bed').length;
         if (beds >= workers.length) for (const w of workers) w.pal.morale = Math.min(100, w.pal.morale + 0.4);
-        if (tickIndex % 10 === 0) {
-          if ((base.stock.berries || 0) > 0) {
-            base.stock.berries--; if (base.stock.berries <= 0) delete base.stock.berries;
-            for (const w of workers) { w.pal.morale = Math.min(100, w.pal.morale + 5); w.pal.hunger = Math.min(100, w.pal.hunger + 22); }
-          } else for (const w of workers) { w.pal.morale = Math.max(15, w.pal.morale - 2); w.pal.hunger = Math.max(0, w.pal.hunger - 10); }
+        const phMul = sPalHungerMul(this.state);
+        if (phMul <= 0) {
+          // Pal Hunger 0: Pals never need food
+          for (const w of workers) { w.pal.hunger = 100; w.pal.morale = Math.min(100, w.pal.morale + 0.5); }
+        } else {
+          const feedEvery = Math.max(2, Math.round(10 / Math.min(2.2, phMul)));
+          if (tickIndex % feedEvery === 0) {
+            if ((base.stock.berries || 0) > 0) {
+              base.stock.berries--; if (base.stock.berries <= 0) delete base.stock.berries;
+              for (const w of workers) { w.pal.morale = Math.min(100, w.pal.morale + 5); w.pal.hunger = Math.min(100, w.pal.hunger + 22); }
+            } else for (const w of workers) { w.pal.morale = Math.max(15, w.pal.morale - 2 * Math.min(2, phMul)); w.pal.hunger = Math.max(0, w.pal.hunger - 10 * Math.min(2, phMul)); }
+          }
         }
         if (structs.some(s => s.data.type === 'healing_station')) {
           for (const w of workers) if (w.mob.hp < w.mob.maxHp) { w.mob.hp = Math.min(w.mob.maxHp, w.mob.hp + 3); w.pal.hp = w.mob.hp; }
         }
         if (structs.some(s => s.data.type === 'training_station')) {
           for (const w of workers) {
-            w.pal.xp += 2;
+            w.pal.xp += 2 * (techUnlocked(this.state, 'pal_combat_training') ? 1.5 : 1);
             let need = 60 + (w.pal.level - 1) * 45;
             if (w.pal.xp >= need) {
               w.pal.xp -= need; w.pal.level++;
@@ -3256,6 +3470,14 @@ export class Game {
       for (const w of workers) if (w.mob.state === 'work' && w.mob.stationId) EXR.addPalWorkXp(this, w.pal, dtB * 1.5);
       // keep deployed Pal HP persisted
       for (const w of workers) w.pal.hp = Math.max(0, Math.min(Math.round(w.mob.hp), w.mob.maxHp));
+      // timed breeding jobs: lay the egg when the cycle ends
+      for (const s of structs) {
+        if (BREED_FACILITIES[s.data.type] && s.data.breedA && s.data.breedB && (s.data.breedEnd || 0) <= this.state.worldTime) this.completeBreeding(s, base);
+      }
+      // Egg Hatching Time 0 = instant hatch when the egg is ready in a base with an incubator
+      if (structs.some(s => INCUBATOR_TYPES.includes(s.data.type)) && wsVal(this.state, 'eggHatch') <= 0) {
+        for (const e of [...base.eggs]) if (this.state.worldTime >= e.readyAt) this.hatchEgg(base.id, e.id);
+      }
     }
   }
 
@@ -3336,6 +3558,7 @@ export class Game {
         if (c1 > 0) got.push(`${c1} Monster Core`);
         if (c2 > 0) got.push(`${c2} Pal Essence`);
         this.state.stats.bossesKilled++; this.unlock('boss_killed'); this.unlock('legendary_caught');
+        this.addTechPoints(2, true);
       }
       this.addXp(m.boss ? 140 + m.level * 10 : 16 + m.level * 3);
       this.burst(m.x, m.y + m.height * 0.5, m.z, ELEMENT_COLORS[sp.elements[0]] || '#ffd86a', 14, 3.0, 0.7);
@@ -3651,6 +3874,14 @@ export class Game {
     return best;
   }
 
+  /** Wild Pal population cap scaled by the Pal Population Density setting (0 = no wild Pals). */
+  wildCap(): number {
+    const pop = sPopMul(this.state);
+    if (pop <= 0) return 0;
+    const base = QUALITY_SETTINGS[this.state.settings.quality].wildPals;
+    return Math.max(2, Math.round(base * Math.min(1.8, pop)));
+  }
+
   private rollSurfaceZombie(): ZombieType {
     const r = Math.random(), d = this.dayNumber;
     if (d >= 5 && r < 0.07) return 'giant';
@@ -3681,8 +3912,10 @@ export class Game {
     const deep = this.world.surfaceHeight(Math.floor(x), Math.floor(z)) - y > 26 ? 1.22 : 1;
     const level = clamp(1 + Math.floor(this.dayNumber * 0.8) + (this.isNight ? 1 : 0) + (opts.bonusLevel || 0), 1, 80);
     const boss = type === 'boss';
-    const hpMax = Math.round(tb.hp * dayMult * deep * (opts.raid ? 1.15 : 1));
-    const atk = tb.atk * (1 + Math.max(0, this.dayNumber - 1) * 0.06) * Math.sqrt(deep);
+    const bMul = boss ? sBossMul(this.state) : 1;
+    const hpMax = Math.round(tb.hp * dayMult * deep * (opts.raid ? 1.15 : 1) * bMul);
+    const atk = tb.atk * (1 + Math.max(0, this.dayNumber - 1) * 0.06) * Math.sqrt(deep) * (boss ? bMul : 1);
+    const nightSpd = this.isNight ? 0.8 + 0.2 * sNightDangerMul(this.state) : 1;
     const model = buildZombieModel(type);
     const yaw = Math.random() * Math.PI * 2;
     model.root.position.set(x, y + model.hover, z);
@@ -3690,7 +3923,7 @@ export class Game {
     this.scene.add(model.root);
     const m: Mob = {
       uid: `z_${uid()}`, kind: 'zombie', ztype: type, name: ZOMBIE_NAMES[type] || 'Zombie', level,
-      hp: hpMax, maxHp: hpMax, atk, def: tb.def, spd: tb.spd, workSpeed: 1, elements: ['dark'], traits: [],
+      hp: hpMax, maxHp: hpMax, atk, def: tb.def, spd: tb.spd * nightSpd, workSpeed: 1, elements: ['dark'], traits: [],
       x, y, z, yaw, group: model.root, model, height: model.height, state: 'idle', stateTimer: 0, attackCd: 0.4 + Math.random() * 0.6,
       thinkTimer: Math.random() * 3, homeX: x, homeZ: z, targetX: x, targetZ: z, moveX: 0, moveZ: 0,
       aggro: !!opts.raid || !!opts.aggro, aggroUntil: 0, boss, rarity: 0, baseId: opts.baseId, jobOverride: 'auto', workStuck: 0, combatUntil: 0,
@@ -3709,7 +3942,7 @@ export class Game {
       const top = this.surfaceSpawnPoint(x, z);
       if (top === null) continue;
       let type = this.rollSurfaceZombie();
-      if (this.dayNumber >= 4 && Math.random() < 0.045 && !this.zombies.some(zm => zm.boss && !zm.raid)) type = 'boss';
+      if (this.dayNumber >= 4 && wsVal(this.state, 'bossDifficulty') > 0 && Math.random() < 0.045 && !this.zombies.some(zm => zm.boss && !zm.raid)) type = 'boss';
       this.spawnZombieAt(type, x, z, top, { bonusLevel: type === 'boss' ? 2 : 0 });
       if (type === 'boss') this.ui.toast('A Zombie Champion stalks the night! Defeat it for a Monster Core.', 'error');
       return;
@@ -3756,12 +3989,16 @@ export class Game {
     this.zombieSpawnT -= dt;
     if (this.zombieSpawnT <= 0) {
       this.zombieSpawnT = this.isNight ? 1.3 + Math.random() * 1.3 : 3.2 + Math.random() * 3;
-      const cap = QUALITY_SETTINGS[this.state.settings.quality].mobs;
-      if (this.zombies.length < cap) {
-        const attempts = this.isNight ? 5 : 4;
-        for (let a = 0; a < attempts && this.zombies.length < cap; a++) {
-          if (this.isNight && Math.random() < 0.65) this.trySurfaceZombie();
-          else if (this.underground) this.tryCaveZombie(9, 20);
+      const zMul = sZombieSpawnMul(this.state);
+      if (zMul > 0) {
+        this.zombieSpawnT /= Math.min(2.2, zMul);
+        const cap = Math.max(2, Math.round(QUALITY_SETTINGS[this.state.settings.quality].mobs * Math.min(1.6, 0.5 + zMul * 0.5)));
+        if (this.zombies.length < cap) {
+          const attempts = this.isNight ? 5 : 4;
+          for (let a = 0; a < attempts && this.zombies.length < cap; a++) {
+            if (this.isNight && Math.random() < 0.65) this.trySurfaceZombie();
+            else if (this.underground) this.tryCaveZombie(9, 20);
+          }
         }
       }
     }
@@ -3993,7 +4230,7 @@ export class Game {
     const base = this.state.bases.slice().sort((a, b) => Math.hypot(a.x - this.state.player.x, a.z - this.state.player.z) - Math.hypot(b.x - this.state.player.x, b.z - this.state.player.z))[0];
     if (!base) { raid.active = false; raid.lastDay = raid.day; return; }
     this.raidWave = Math.min(4, 1 + Math.floor(this.dayNumber / 5) + (base.level >= 4 ? 1 : 0));
-    this.raidToSpawn = 5 + this.raidWave * 2 + Math.min(7, Math.floor(this.dayNumber / 2));
+    this.raidToSpawn = Math.max(3, Math.round((5 + this.raidWave * 2 + Math.min(7, Math.floor(this.dayNumber / 2))) * Math.max(0.4, Math.min(2, sRaidMul(this.state)))));
     this.raidSpawned = 0; this.raidSpawnT = 1.2;
     raid.active = true; raid.day = this.dayNumber; raid.endsAt = this.state.worldTime + 150;
     this.unlock('raid_active');
@@ -4014,7 +4251,7 @@ export class Game {
       if (y === null) continue;
       let type: ZombieType;
       const roll = Math.random();
-      if (this.raidSpawned === 0 && (this.raidWave >= 2 || this.dayNumber >= 6)) type = 'boss';
+      if (this.raidSpawned === 0 && wsVal(this.state, 'bossDifficulty') > 0 && (this.raidWave >= 2 || this.dayNumber >= 6)) type = 'boss';
       else if (roll < 0.08 + this.raidWave * 0.05) type = 'giant';
       else if (roll < 0.26) type = 'fast';
       else if (roll < 0.42 && this.dayNumber >= 4) type = 'armored';
@@ -4064,7 +4301,7 @@ export class Game {
   // -------------------------------------------------------------------------
   addGold(amount: number, show = true): void {
     if (!this.state) return;
-    const n = Math.max(0, Math.round(amount));
+    const n = Math.max(0, Math.round(amount * sGoldMul(this.state)));
     if (n <= 0) return;
     this.state.gold += n;
     this.state.stats.goldEarned += n;
@@ -4463,6 +4700,7 @@ export class Game {
 
   private spawnBanditGroup(dist: number, size: number, opts: { eventTag?: string; cx?: number; cz?: number; types?: string[]; home?: string } = {}): Mob[] {
     const p = this.state.player;
+    if (!opts.eventTag) size = Math.max(1, Math.round(size * clamp(0.5 + sBanditAggroMul(this.state) * 0.5, 0.5, 2)));
     const out: Mob[] = [];
     for (let tries = 0; tries < 14; tries++) {
       const ang = Math.random() * Math.PI * 2;
@@ -4502,7 +4740,9 @@ export class Game {
       }
       // roaming bandit groups on roads and in the wilds
       const roamers = this.npcs.filter(n => n.faction === 'bandit' && !n.npcHome).length;
-      if (roamers < 4 && this.npcs.length < 30 && Math.random() < 0.45) this.spawnBanditGroup(26 + Math.random() * 12, 2 + Math.floor(Math.random() * 3));
+      const banditMul = sBanditAggroMul(this.state);
+      const roamerCap = banditMul <= 0 ? 0 : Math.round(4 * clamp(banditMul, 0.5, 2));
+      if (roamers < roamerCap && this.npcs.length < 30 && Math.random() < 0.45 * Math.min(2, banditMul)) this.spawnBanditGroup(26 + Math.random() * 12, 2 + Math.floor(Math.random() * 3));
     }
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const n = this.npcs[i];
@@ -4540,7 +4780,8 @@ export class Game {
       const bt = (m.npcType || 'bandit_scavenger').replace('bandit_', '') as BanditType;
       const bd = BANDIT_DEFS[bt] || BANDIT_DEFS.scavenger;
       const neutral = !m.eventTag && (bt === 'scavenger' || bt === 'scout');
-      if (!m.aggro && dP < (neutral ? 4.5 : bd.hostileRange) && Math.abs(m.y - p.y) < 4) { m.aggro = true; m.aggroUntil = now + 24; }
+      const bAggroMul = sBanditAggroMul(this.state);
+      if (!m.aggro && bAggroMul > 0 && dP < (neutral ? 4.5 : bd.hostileRange) * Math.min(2.2, bAggroMul) && Math.abs(m.y - p.y) < 4) { m.aggro = true; m.aggroUntil = now + 24; }
       if (m.aggro && now > m.aggroUntil) m.aggro = false;
       // pick an enemy: village guards, deployed Pals, aggressive wild Pals
       let enemy: Mob | null = null; let enemyD = 13;
@@ -4567,10 +4808,10 @@ export class Game {
         if (m.ranged) {
           if (dP > 4.5) { if (dP > 15) this.tryMobStep(m, p.x, p.z, m.spd, dt); }
           else this.tryMobStep(m, m.x + (m.x - p.x), m.z + (m.z - p.z), m.spd, dt);
-          if (dP < 24 && m.attackCd <= 0) { m.attackCd = 2.2; m.stateTimer = 0.3; m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); this.npcArrow(m, m.atk * 0.8); }
+          if (dP < 24 && m.attackCd <= 0) { m.attackCd = 2.2; m.stateTimer = 0.3; m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); this.npcArrow(m, m.atk * 0.8 * (0.5 + 0.5 * Math.min(2, sBanditAggroMul(this.state)))); }
         } else {
           if (dP > 2.0) { m.yaw = Math.atan2(-(p.x - m.x), -(p.z - m.z)); this.tryMobStep(m, p.x, p.z, m.spd * 1.05, dt); }
-          else if (m.attackCd <= 0) { m.attackCd = 1.25; m.stateTimer = 0.32; this.hurtPlayer(Math.max(2, m.atk * 0.85), 'bandit'); }
+          else if (m.attackCd <= 0) { m.attackCd = 1.25; m.stateTimer = 0.32; this.hurtPlayer(Math.max(2, m.atk * 0.85 * (0.5 + 0.5 * Math.min(2, sBanditAggroMul(this.state)))), 'bandit'); }
         }
         mode = m.stateTimer > 0 ? 'attack' : 'idle';
       } else if (enemy) {
@@ -4891,6 +5132,390 @@ export class Game {
     if (advanced) { this.audio.craft(); this.ui.refreshIfOpen(); }
   }
 
+  // -------------------------------------------------------------------------
+  // Technology research, food spoilage, drinking, farming and mounts
+  // -------------------------------------------------------------------------
+  /** Applies a world preset to the current world (sliders reset to the preset values, preset becomes Custom when tweaked). */
+  applyWorldPreset(key: WorldPresetKey): void {
+    if (!this.state) return;
+    this.state.settings.world = presetWorld(key, this.state.settings.world);
+    const def = WORLD_PRESET_BY_KEY[key];
+    this.audio.click();
+    this.ui.toast(`World preset: ${def?.name || key}. ${def?.desc || ''}`, 'good');
+    this.saveGame(false);
+    this.ui.refreshIfOpen();
+  }
+  private updateResearch(): void {
+    const st = this.state;
+    if (!st || !st.research) return;
+    if (st.worldTime < st.research.endsAt) return;
+    const tid = st.research.techId;
+    st.research = null;
+    const t = TECH_DEFS[tid];
+    if (!t) return;
+    if (!st.tech.includes(tid)) st.tech.push(tid);
+    this.unlock(tid);
+    this.audio.levelUp();
+    const bits: string[] = [];
+    if (t.unlocks.structures?.length) bits.push(`new structures: ${t.unlocks.structures.map(x => STRUCTURE_DEFS[x]?.name || x).join(', ')}`);
+    if (t.unlocks.recipes?.length) bits.push(`${t.unlocks.recipes.length} new recipe${t.unlocks.recipes.length > 1 ? 's' : ''}`);
+    this.ui.toast(`Technology unlocked: ${t.name}!${bits.length ? ' Unlocked ' + bits.join(' and ') + '.' : ' ' + t.desc}`, 'good');
+    const p = this.state.player;
+    this.burst(p.x, p.y + 1.4, p.z, '#8fe9ff', 14, 2.6, 0.6);
+    this.saveGame(false);
+    this.ui.refreshIfOpen();
+  }
+  startTechResearch(techId: string): void {
+    const st = this.state, t = TECH_DEFS[techId];
+    if (!st || !t) return;
+    if (techUnlocked(st, techId)) { this.throttledToast(`${t.name} is already unlocked.`, 'techdone', 1400, 'info'); return; }
+    if (st.research) { const cur = TECH_DEFS[st.research.techId]; this.throttledToast(`Research in progress: ${cur?.name || st.research.techId} (${Math.max(0, Math.ceil(st.research.endsAt - st.worldTime))}s left).`, 'techbusy', 1800, 'info'); return; }
+    const missing = t.requires.filter(r => !techUnlocked(st, r));
+    if (missing.length) { this.throttledToast(`Requires ${missing.map(r => TECH_DEFS[r]?.name || r).join(' and ')} first.`, 'techreq', 2000, 'error'); this.audio.error(); return; }
+    if (st.techPoints < t.cost) { this.throttledToast(`Need ${t.cost} technology points (you have ${st.techPoints}). Level up, catch new species and hatch hybrids to earn more.`, 'techpts', 2200, 'error'); this.audio.error(); return; }
+    if (!parseCost(t.materials, st.inv).ok) { this.throttledToast(`Missing research materials for ${t.name}.`, 'techmats', 2000, 'error'); this.audio.error(); return; }
+    st.techPoints -= t.cost; payFromMap(t.materials, st.inv); this.syncHotbarEmpty();
+    st.research = { techId, endsAt: st.worldTime + t.research };
+    this.audio.craft();
+    this.ui.toast(`Researching ${t.name}: ${t.cost} points spent, ready in ${t.research}s.`, 'good');
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+  /** Food spoilage: perishable foods decay per stack (Food Depletion setting, 0 = never spoils). */
+  private updateSpoilage(): void {
+    const st = this.state;
+    if (!st) return;
+    if (wsVal(st, 'foodSpoilage') <= 0) { if (Object.keys(st.foodTimers || {}).length) st.foodTimers = {}; return; }
+    if (!st.foodTimers) st.foodTimers = {};
+    const tick = (bag: Record<string, number>, timers: Record<string, number>, isBase: boolean): boolean => {
+      let changed = false;
+      for (const id of Object.keys(bag)) {
+        if (!isPerishable(id) || (bag[id] || 0) <= 0) continue;
+        const span = sPerishableLife(st, (PERISHABLE[id] || 600) * (isBase ? 2.2 : 1));
+        const due = timers[id] ?? (timers[id] = st.worldTime + span);
+        if (st.worldTime >= due) {
+          bag[id] -= 1; changed = true;
+          if (bag[id] <= 0) { delete bag[id]; delete timers[id]; }
+          else timers[id] = st.worldTime + span;
+        }
+      }
+      return changed;
+    };
+    let changed = tick(st.inv, st.foodTimers, false);
+    for (const base of st.bases) changed = tick(base.stock, base.stockTimers || (base.stockTimers = {}), true) || changed;
+    if (changed) {
+      for (const id of Object.keys(st.inv)) if (!(id in (st.foodTimers || {}))) delete st.foodTimers[id];
+      this.autoRefillHotbar('__spoil__');
+      this.syncHotbarEmpty();
+      this.ui.refreshIfOpen();
+    }
+  }
+  tryDrinkWater(): void {
+    const st = this.state, p = st.player;
+    if (sThirstMul(st) <= 0) { this.throttledToast('Thirst is disabled in World Settings.', 'thirstoff', 1400, 'info'); return; }
+    if (p.thirst >= 99.5) { this.throttledToast('You are not thirsty.', 'notthirsty', 1200, 'info'); return; }
+    const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+    let found = false;
+    outer: for (let dx = -2; dx <= 2 && !found; dx++) for (let dz = -2; dz <= 2 && !found; dz++) for (let dy = -1; dy <= 2; dy++) {
+      if (this.world.getBlock(bx + dx, by + dy, bz + dz) === B.WATER) { found = true; break; }
+    }
+    if (!found) { this.throttledToast('No water nearby. Stand in or next to a river, lake or ocean and press E to drink.', 'nowater', 2000, 'info'); return; }
+    p.thirst = Math.min(100, p.thirst + 40);
+    this.audio.eat();
+    this.burst(p.x, p.y + 1.2, p.z, '#6fd8ff', 6, 1.4, 0.45);
+    this.ui.pickup('+40 Thirst');
+    this.ui.refreshIfOpen();
+  }
+  private farmPlot(id: string): StructInst | null {
+    const s = this.structs.get(id);
+    return s && s.data.type === 'farm_plot' ? s : null;
+  }
+  private farmCropOf(s: StructInst) { return FARM_CROPS[Math.max(0, Math.min(FARM_CROPS.length - 1, s.data.crop || 0))]; }
+  farmSelectCrop(id: string, cropIdx: number): void {
+    const s = this.farmPlot(id); if (!s) return;
+    if (s.data.planted !== false && (s.data.progress || 0) > 0.02 && (s.data.progress || 0) < 1) { this.throttledToast(`${this.farmCropOf(s).name} is still growing here. Harvest it first.`, 'farmbusy', 1800, 'info'); return; }
+    const idx = Math.max(0, Math.min(FARM_CROPS.length - 1, Math.floor(cropIdx)));
+    s.data.crop = idx; s.data.cropKey = FARM_CROPS[idx].key; s.data.progress = 0; s.data.planted = false;
+    this.audio.click();
+    this.ui.toast(`Farm plot set to ${FARM_CROPS[idx].name}. Press Plant to sow it (needs dirt/grass soil and water within 4 blocks).`, 'info');
+    this.ui.refreshIfOpen();
+  }
+  farmPlant(id: string): void {
+    const s = this.farmPlot(id); if (!s) return;
+    if (s.data.planted !== false) { this.throttledToast('Something is already planted here.', 'farmplanted', 1400, 'info'); return; }
+    if (!this.farmSoilOk(s)) { this.throttledToast('This plot has no dirt or grass soil nearby. Place it on dirt or grass.', 'farmsoil', 2000, 'error'); return; }
+    const base = this.state.bases.find(b => b.id === s.data.baseId);
+    const crop = this.farmCropOf(s);
+    if ((this.state.inv.seeds || 0) > 0) this.removeItem('seeds', 1);
+    else if (base && (base.stock.seeds || 0) > 0) { base.stock.seeds--; if (base.stock.seeds <= 0) delete base.stock.seeds; }
+    else { this.throttledToast('No seeds. Craft seeds from berries or wheat in PACK → Crafting (Farming), or harvest crops for seeds.', 'farmseeds', 2400, 'info'); return; }
+    s.data.planted = true; s.data.progress = 0;
+    this.audio.place();
+    this.ui.toast(`Planted ${crop.name}. It needs dirt/grass soil and water within 4 blocks, or rain, or a Watering Pal to tend it.`, 'good');
+    this.ui.refreshIfOpen();
+  }
+  farmHarvest(id: string): void {
+    const s = this.farmPlot(id); if (!s) return;
+    if (s.data.planted === false) { this.throttledToast('Nothing is planted in this plot.', 'farmempty', 1400, 'info'); return; }
+    const crop = this.farmCropOf(s);
+    if ((s.data.progress || 0) < 1) { this.throttledToast(`${crop.name} is still growing (${Math.round((s.data.progress || 0) * 100)}%).`, 'farmripe', 1400, 'info'); return; }
+    const cnt = Math.max(0, Math.round(crop.count * sYieldMul(this.state)));
+    const base = this.state.bases.find(b => b.id === s.data.baseId);
+    // harvest goes to your pack; anything the pack cannot carry goes to base storage
+    const collect = (id: string, n: number): number => {
+      if (n <= 0) return 0;
+      const inBag = this.addItem(id, n, true);
+      const left = n - inBag;
+      let stored = 0;
+      if (left > 0 && base) {
+        stored = left; this.addStock(base, id, left);
+        markPerishable(this.state, base.stock, id, base.stockTimers, this.state.worldTime);
+      }
+      return inBag + stored;
+    };
+    const got = collect(crop.item, cnt);
+    const seedsGot = crop.seedBonus ? collect('seeds', crop.seedBonus) : 0;
+    s.data.progress = 0; s.data.planted = false;
+    this.audio.pickup();
+    this.ui.pickup(`+${got} ${crop.name}${seedsGot ? ` · +${seedsGot} seeds` : ''}`);
+    if (got + seedsGot > 0) this.addXp(4);
+    this.unlock('harvested_crop');
+    this.ui.refreshIfOpen();
+  }
+  // ---- mounts ------------------------------------------------------------
+  private waterSurfaceAt(x: number, z: number, y0: number): number | null {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    for (let y = Math.min(WORLD_HEIGHT - 3, Math.floor(y0 + 2)); y >= Math.max(1, Math.floor(y0 - 7)); y--) {
+      if (this.world.getBlock(xi, y, zi) === B.WATER) {
+        let top = y;
+        while (top < WORLD_HEIGHT - 2 && this.world.getBlock(xi, top + 1, zi) === B.WATER) top++;
+        return top + 0.92;
+      }
+    }
+    return null;
+  }
+  playerInWater(): boolean {
+    const p = this.state.player;
+    return this.world.getBlock(Math.floor(p.x), Math.floor(p.y + 0.15), Math.floor(p.z)) === B.WATER
+      || this.world.getBlock(Math.floor(p.x), Math.floor(p.y + 0.9), Math.floor(p.z)) === B.WATER;
+  }
+  companionPal(): PalInstance | null {
+    return this.state ? (this.state.pals.find(p => p.location === 'companion') || null) : null;
+  }
+  bestSaddleFor(sp: PalSpecies, kind: MountKind): SaddleDef | null {
+    if (!sp.mounts.includes(kind)) return null;
+    let best: SaddleDef | null = null;
+    for (const sd of SADDLES) {
+      if ((this.state.inv[sd.item] || 0) <= 0) continue;
+      if (!saddleFits(sp, sd, kind)) continue;
+      if (!best || sd.tier > best.tier) best = sd;
+    }
+    return best;
+  }
+  toggleMount(): void {
+    if (this.mode !== 'playing' || this.ui.modalOpen || !this.state) return;
+    if (this.mount) { this.dismount(); return; }
+    const pal = this.companionPal();
+    if (!pal) { this.throttledToast('No companion Pal. Deploy one from Pals → Palbox (Companion button), then ride with F.', 'mountnone', 2200, 'info'); return; }
+    this.mountPal(pal.uid, 'auto');
+  }
+  mountPal(uidArg: string, kindArg = 'auto'): void {
+    if (this.mode !== 'playing' || this.ui.modalOpen || !this.state) return;
+    const p = this.state.player;
+    if (this.mount) this.dismount();
+    const pal = this.state.pals.find(x => x.uid === uidArg);
+    if (!pal) return;
+    const sp = PAL_BY_ID[pal.speciesId];
+    if (!sp) return;
+    if (pal.location !== 'companion') { this.throttledToast('Make this Pal your companion first (Companion button in Pals), then ride it.', 'mountcomp', 2200, 'info'); return; }
+    const mob = this.palMobs.get(pal.uid);
+    if (!mob || mob.hp <= 0) { this.throttledToast('Your companion is not ready to ride.', 'mountnotready', 1600, 'info'); return; }
+    const kinds: MountKind[] = sp.mounts?.length ? [...sp.mounts] : [];
+    if (!kinds.length) { this.throttledToast(`${sp.name} is not a mount.`, 'nomount', 1600, 'info'); return; }
+    let want: MountKind | undefined = kindArg === 'land' || kindArg === 'water' || kindArg === 'flying' ? kindArg as MountKind : undefined;
+    if (!want) {
+      if (this.playerInWater() && kinds.includes('water')) want = 'water';
+      else if (kinds.includes('land')) want = 'land';
+      else if (kinds.includes('flying')) want = 'flying';
+      else want = kinds[0];
+    }
+    if (!kinds.includes(want)) { this.throttledToast(`${sp.name} cannot be used as a ${want} mount. It can ride as: ${kinds.join(', ')}.`, 'nomountkind', 2200, 'error'); return; }
+    const sd = this.bestSaddleFor(sp, want);
+    if (!sd) {
+      const req = SADDLES.filter(s => saddleFits(sp, s, want));
+      this.throttledToast(`${sp.name} needs a compatible saddle in your pack: ${req.map(r => r.name).join(' or ') || 'none'}. Craft one at the Pal Gear Workbench and research its technology first.`, 'nosaddle', 2800, 'info');
+      return;
+    }
+    const maxStamina = Math.round((100 + (pal.level - 1) * 1.5) * (0.9 + sp.base.spd * 0.05));
+    this.mount = { palUid: pal.uid, kind: want, saddle: sd.item, speed: sd.speed, stamina: 100, maxStamina, flying: false, grounded: true, vy: 0, name: this.palDisplayName(pal), modelH: mob.height || 1.4 };
+    this.dodgeT = 0; this.mining.progress = 0; this.mining.key = ''; this.jumpQueued = false;
+    this.audio.palCry(sp.elements[0]);
+    this.burst(mob.x, mob.y + 1, mob.z, '#ffd86a', 10, 2.2, 0.5);
+    const ctl = want === 'flying' ? 'Space: take off / climb · Q: descend / land · Shift: sprint flight · ' : want === 'water' ? 'Move into water to swim · Shift: fast swim · Space: jump · ' : 'Space: jump · Shift: sprint · ';
+    this.ui.toast(`Riding ${this.palDisplayName(pal)} · ${want} mount · ${sd.name}. ${ctl}${this.isTouch ? 'RIDE button' : 'F'}: dismount.`, 'good');
+    this.ui.refreshIfOpen();
+  }
+  dismount(): void {
+    if (!this.mount || !this.state) return;
+    const mt = this.mount, p = this.state.player, m = this.palMobs.get(mt.palUid);
+    this.mount = null; this.jumpQueued = false; this.keys.delete('TouchClimb'); this.keys.delete('TouchDescend');
+    if (m) {
+      const surf = this.waterSurfaceAt(m.x, m.z, m.y);
+      const gy = mt.kind === 'water' && surf !== null && surf < m.y + 2
+        ? surf
+        : (this.world.floorBelow(m.x, m.z, m.y + 1.2, 90) ?? this.world.topSolidY(m.x, m.z, WORLD_HEIGHT - 3));
+      p.x = clamp(m.x, 2.2, WORLD_SIZE - 2.2); p.z = clamp(m.z, 2.2, WORLD_SIZE - 2.2); p.y = Math.max(0.2, gy);
+      for (const [ox, oz] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) {
+        const tx = clamp(m.x + ox, 2.2, WORLD_SIZE - 2.2), tz = clamp(m.z + oz, 2.2, WORLD_SIZE - 2.2);
+        const ty = this.world.floorBelow(tx, tz, m.y + 1.2, 90);
+        // only step onto nearby same-level ground (never down to an ocean floor from a water mount)
+        if (ty !== null && Math.abs(ty - gy) <= 1.6 && !this.canCollide(tx, ty, tz) && !this.canCollide(tx, ty + 1, tz)) { p.x = tx; p.z = tz; p.y = ty; break; }
+      }
+      this.playerVel.set(0, 0, 0); this.onGround = true;
+      m.x = p.x; m.z = p.z; m.y = p.y;
+    }
+    this.audio.click();
+    this.ui.toast('Dismounted.', 'info');
+  }
+  /** Ridden companion movement: land running/jumping, water swimming on the surface, flying with takeoff, climb/descend and landing. */
+  private updateMount(dt: number): void {
+    const p = this.state.player, st = this.state, mt = this.mount;
+    if (!mt) return;
+    const t = performance.now() / 1000;
+    const pal = st.pals.find(x => x.uid === mt.palUid);
+    const m = this.palMobs.get(mt.palUid);
+    if (!pal || !m || m.hp <= 0 || pal.location !== 'companion') { this.mount = null; return; }
+    let ix = this.joy.x, iz = this.joy.y;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) iz += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) iz -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ix += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ix -= 1;
+    const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
+    const fwdX = -Math.sin(p.camYaw), fwdZ = -Math.cos(p.camYaw), rightX = Math.cos(p.camYaw), rightZ = -Math.sin(p.camYaw);
+    let mx = fwdX * iz + rightX * ix, mz = fwdZ * iz + rightZ * ix; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const moving = il > 0.05;
+    const jumpHeld = this.keys.has('Space') || this.keys.has('Jump') || this.keys.has('TouchClimb');
+    const sprintHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Sprint');
+    const spDrain = sPalStaminaDrain(st), spRegen = sPalStaminaRegen(st);
+    const hasStam = mt.stamina > 0.5 || spDrain <= 0;
+    const canSprint = sprintHeld && moving && hasStam;
+    const speedFactor = clamp(0.85 + (m.spd || 3) * 0.075, 0.9, 1.45);
+    const speed = 8.4 * mt.speed * (canSprint ? 1.5 : 1) * speedFactor;
+    let moved = false, mode: 'idle' | 'swim' | 'fly' = 'idle', movingAmp = 0;
+    const tryLandStep = (dx: number, dz: number): boolean => {
+      const nx = clamp(m.x + dx, 2.5, WORLD_SIZE - 2.5), nz = clamp(m.z + dz, 2.5, WORLD_SIZE - 2.5);
+      if (!this.canCollide(nx, m.y, nz)) {
+        const floor = this.world.floorBelow(nx, nz, m.y + 1.25, 4);
+        if (floor !== null && floor <= m.y + 1.05) {
+          m.x = nx; m.z = nz;
+          if (floor >= m.y) m.y = floor;
+          return true;
+        }
+        if (!mt.grounded) return false;
+        m.x = nx; m.z = nz; return true;
+      }
+      // step up one block automatically (climbing mount)
+      if (mt.grounded && !this.canCollide(nx, m.y + 1.04, nz) && !this.canCollide(m.x, m.y + 1.04, m.z)) {
+        m.x = nx; m.z = nz; m.y += 1.04; return true;
+      }
+      return false;
+    };
+    if (mt.kind === 'flying' && mt.flying) {
+      // ---- flying mount: real 3D flight ----
+      const ascend = jumpHeld && hasStam;
+      const descend = this.keys.has('KeyQ') || this.keys.has('TouchDescend');
+      const vy = ascend ? 5.8 : descend ? -5.8 : (hasStam ? -0.35 : -3.2);
+      const hsp = speed * 1.12;
+      const nx = clamp(m.x + mx * hsp * dt, 2.5, WORLD_SIZE - 2.5), nz = clamp(m.z + mz * hsp * dt, 2.5, WORLD_SIZE - 2.5);
+      const ny = Math.min(WORLD_HEIGHT - 4, m.y + vy * dt);
+      if (!this.canCollide(nx, ny, nz) && !this.canCollide(nx, ny + 1.3, nz) && ny > 1) {
+        m.x = nx; m.y = ny; m.z = nz;
+      } else if (vy < 0) {
+        const floor = this.world.floorBelow(m.x, m.z, m.y + 0.3, 5);
+        if (floor !== null && m.y - floor <= 0.7) {
+          m.y = floor; mt.flying = false; mt.grounded = true; mt.vy = 0;
+          this.audio.place(); this.throttledToast(`Landed with ${mt.name}.`, 'landed', 1200, 'info');
+        }
+      }
+      mode = 'fly'; movingAmp = 1.1;
+      // flight stamina: sprint flight costs the most, climbing costs some, gliding costs a little
+      if (canSprint) mt.stamina = Math.max(0, mt.stamina - dt * 9.5 * spDrain);
+      else if (ascend) mt.stamina = Math.max(0, mt.stamina - dt * 2.4 * spDrain);
+      else if (vy < 0) mt.stamina = Math.max(0, mt.stamina - dt * 0.8 * spDrain);
+    } else {
+      const surf = mt.kind === 'water' ? this.waterSurfaceAt(m.x, m.z, m.y) : null;
+      if (mt.kind === 'water' && surf !== null && surf > m.y - 1.2) {
+        // ---- water mount: swim on the surface ----
+        m.y += (surf - m.y) * Math.min(1, dt * 6);
+        if (moving) {
+          const wSp = speed * (canSprint ? 1.25 : 0.95);
+          const nx = clamp(m.x + mx * wSp * dt, 2.5, WORLD_SIZE - 2.5), nz = clamp(m.z + mz * wSp * dt, 2.5, WORLD_SIZE - 2.5);
+          if (this.waterSurfaceAt(nx, nz, m.y) !== null) { m.x = nx; m.z = nz; moved = true; }
+          else if (!this.canCollide(nx, m.y + 0.3, nz) && !this.canCollide(nx, m.y + 1.2, nz)) {
+            m.x = nx; m.z = nz; moved = true;
+            const fl = this.world.floorBelow(nx, nz, m.y + 1.6, 3); if (fl !== null) m.y = fl;
+          }
+          if (moved) mt.stamina = Math.max(0, mt.stamina - dt * 2.6 * spDrain);
+        }
+        mt.grounded = false; mt.vy = 0; mode = 'swim'; movingAmp = moving ? 0.85 : 0.25;
+        if (!moving) mt.stamina = Math.min(mt.maxStamina, mt.stamina + dt * 9 * spRegen);
+      } else {
+        // ---- land movement (flying mounts also walk on the ground) ----
+        if (mt.kind === 'flying' && mt.grounded && this.jumpQueued && hasStam) {
+          mt.flying = true; mt.grounded = false; mt.vy = 0; m.y += 0.9; this.jumpQueued = false;
+          mt.stamina = Math.max(0, mt.stamina - 4 * spDrain);
+          this.burst(m.x, m.y + 0.4, m.z, '#bfe9ff', 10, 2.2, 0.5);
+          this.audio.palCry(m.elements[0]);
+          this.ui.toast(`${mt.name} takes off! Space: climb · Q: descend / land · Shift: sprint flight${this.isTouch ? ' · RIDE: dismount' : ''}.`, 'info');
+        } else if (mt.kind !== 'flying' && mt.grounded && this.jumpQueued) {
+          this.jumpQueued = false;
+          mt.vy = 7.4; mt.grounded = false; mt.stamina = Math.max(0, mt.stamina - 4 * spDrain);
+        }
+        if (!mt.flying) {
+          const landSpeed = speed * (mt.kind === 'water' ? 0.62 : 1);
+          if (moving && tryLandStep(mx * landSpeed * dt, mz * landSpeed * dt)) moved = true;
+          if (!mt.grounded) {
+            mt.vy -= 24 * dt;
+            const ny = m.y + mt.vy * dt;
+            if (!this.canCollide(m.x, ny, m.z)) m.y = ny;
+            else if (mt.vy <= 0) { m.y = Math.floor(ny) + 1; mt.grounded = true; mt.vy = 0; }
+            else mt.vy = 0;
+          } else {
+            const floor = this.world.floorBelow(m.x, m.z, m.y + 1.1, 3);
+            if (floor !== null) m.y = floor; else { mt.grounded = false; mt.vy = 0; }
+          }
+          if (!mt.grounded) mt.stamina = Math.max(0, mt.stamina - dt * 7 * spDrain);
+          else if (moving && canSprint) mt.stamina = Math.max(0, mt.stamina - dt * 5.2 * spDrain);
+          else mt.stamina = Math.min(mt.maxStamina, mt.stamina + dt * (moving ? 6 : 11) * spRegen);
+          movingAmp = moving ? (canSprint ? 1.25 : 0.95) : 0;
+        }
+      }
+    }
+    this.jumpQueued = false;
+    if (moved && moving) {
+      const targetYaw = Math.atan2(-mx, -mz);
+      let diff = targetYaw - m.yaw; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+      m.yaw += diff * Math.min(1, dt * 9);
+    }
+    m.x = clamp(m.x, 2.5, WORLD_SIZE - 2.5); m.z = clamp(m.z, 2.5, WORLD_SIZE - 2.5); m.y = clamp(m.y, 1, WORLD_HEIGHT - 2);
+    mt.stamina = clamp(mt.stamina, 0, mt.maxStamina);
+    // rider follows the mount
+    p.x = m.x; p.z = m.z; p.y = m.y;
+    const flyLift = mode === 'fly' ? 0.35 : 0;
+    const swimDrop = mode === 'swim' ? 0.25 : 0;
+    m.group.position.set(m.x, m.y + m.model.hover + flyLift - swimDrop, m.z);
+    m.group.rotation.y = m.yaw;
+    animateCreature(m.model, t, movingAmp, mode === 'fly' ? 'fly' : mode === 'swim' ? 'swim' : 'idle', dt);
+    const pm = this.playerModel;
+    pm.root.position.set(p.x, m.y + mt.modelH * 0.74 + flyLift - swimDrop + 0.15, p.z);
+    pm.root.rotation.y = p.yaw;
+    animateCreature(pm, t, movingAmp * 0.35, 'idle', dt);
+    this.onGround = mt.kind === 'flying' ? !mt.flying : mt.grounded;
+    const mid = this.world.getBlock(Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z));
+    if (mid === B.LAVA) { this.lavaT -= dt; if (this.lavaT <= 0) { this.lavaT = 0.65; this.hurtPlayer(9, 'lava'); } }
+    this.updateHeldTool();
+  }
+
   /** Every button and list action in the interface goes through this method. */
   onUiAction(action: string, arg = ''): void {
     if (!this.state) return;
@@ -4942,6 +5567,29 @@ export class Game {
       case 'withdraw': { const i = arg.indexOf('|'); this.withdrawStock(arg.slice(0, i), arg.slice(i + 1)); break; }
       case 'breed': { const [baseId, a, b] = arg.split('|'); this.startBreed(baseId, a, b); break; }
       case 'hatch': { const [baseId, eggId] = arg.split('|'); this.hatchEgg(baseId, eggId); break; }
+      case 'breed_assign': { const [sid, a, b] = arg.split('|'); this.assignBreeding(sid, a || '', b || ''); break; }
+      case 'tech_start': this.startTechResearch(arg); break;
+      case 'mount_toggle': this.toggleMount(); break;
+      case 'mount_pal': { const [uidA, kind] = arg.split('|'); this.mountPal(uidA, kind || 'auto'); break; }
+      case 'dismount': this.dismount(); break;
+      case 'mount_saddle': {
+        const [item, n] = arg.split('|');
+        if (item && (this.state.inv[item] || 0) > 0) this.removeItem(item, Math.min(this.state.inv[item], Number(n) || 1));
+        break;
+      }
+      case 'farm_crop': { const [sid, idx] = arg.split('|'); this.farmSelectCrop(sid, Number(idx)); break; }
+      case 'farm_plant': this.farmPlant(arg); break;
+      case 'farm_harvest': this.farmHarvest(arg); break;
+      case 'drink': this.tryDrinkWater(); break;
+      case 'world_preset': this.applyWorldPreset(arg as WorldPresetKey); break;
+      case 'world_slider': {
+        const i = arg.indexOf('|');
+        if (i > 0) {
+          const k = arg.slice(0, i) as WorldSettingKey, v = Number(arg.slice(i + 1));
+          if (Number.isFinite(v)) { setWsVal(this.state, k, v); this.saveGame(false); }
+        }
+        break;
+      }
       case 'trade_buy': { const i = arg.lastIndexOf('|'); if (i > 0) this.tradeBuy(arg.slice(0, i), arg.slice(i + 1)); break; }
       case 'trade_sell': { const [traderId, item, n] = arg.split('|'); if (traderId && item) this.tradeSell(traderId, item, n || '1'); break; }
       case 'upgrade_mine': this.upgradeMine(arg); break;
@@ -4980,7 +5628,15 @@ export class Game {
     if (this.mode !== 'playing') return;
     const open = this.ui.modalOpen;
     switch (action) {
-      case 'jump': if (!open) this.jumpQueued = true; break;
+      case 'jump':
+        if (!open) {
+          if (this.mount && this.mount.kind === 'flying' && this.mount.flying) { if (this.keys.has('TouchClimb')) this.keys.delete('TouchClimb'); else this.keys.add('TouchClimb'); }
+          else this.jumpQueued = true;
+        }
+        break;
+      case 'descend': if (!open) { if (this.keys.has('TouchDescend')) this.keys.delete('TouchDescend'); else this.keys.add('TouchDescend'); } break;
+      case 'mount': if (!open) this.toggleMount(); break;
+      case 'tech': if (!open) this.ui.openPanel('tech'); break;
       case 'dodge': this.tryDodge(); break;
       case 'sprint': if (this.keys.has('Sprint')) this.keys.delete('Sprint'); else this.keys.add('Sprint'); break;
       case 'interact': if (!open) this.interact(); break;

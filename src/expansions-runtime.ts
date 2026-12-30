@@ -11,6 +11,7 @@ import * as EX from './expansions';
 import { encodeSaveCode, encodeSeedCode, decodeSaveCode, saveState } from './save';
 import { clamp, hashString } from './core/rng';
 import type { PalInstance, StructureData } from './types';
+import { wsVal, sRaidMul } from './frontier';
 
 type Any = any;
 
@@ -494,10 +495,16 @@ function nearestBase(g: Any): Any {
 export function updateSiege(g: Any, dt: number): void {
   const st = g.state;
   if (!st) return;
-  // weekly night siege: day 7, 14, 21 ... at 20:00
-  if (!g.siege && st.bases.length > 0 && g.dayNumber >= EX.SIEGE_FIRST_DAY && g.dayNumber % 7 === 0 && g.hour >= 20) {
-    const week = Math.floor(g.dayNumber / 7);
-    if (st.lastSiegeWeek < week && !st.raid.active) startSiege(g, week);
+  // weekly night siege: day 7, 14, 21 ... at 20:00. World settings: Raid Frequency 0 = no sieges, 80+ = every night.
+  const raidW = wsVal(st, 'raidFrequency');
+  const nightly = raidW >= 80;
+  if (!g.siege && st.bases.length > 0 && raidW > 0 && g.dayNumber >= EX.SIEGE_FIRST_DAY && g.hour >= 20 && (nightly || g.dayNumber % 7 === 0)) {
+    const week = Math.max(1, Math.floor(g.dayNumber / 7));
+    const key = nightly ? g.dayNumber : week;
+    if (st.lastSiegeWeek < key && !st.raid.active) {
+      startSiege(g, week);
+      if (nightly) st.lastSiegeWeek = g.dayNumber;
+    }
   }
   const s = g.siege;
   if (!s) return;
@@ -552,7 +559,7 @@ function clearSiegeMobs(g: Any, remove: boolean): void {
 function startSiege(g: Any, week: number): void {
   const st = g.state, base = nearestBase(g);
   if (!base) return;
-  const total = EX.siegeCount(week, st.clearedCamps.length);
+  const total = Math.max(4, Math.round(EX.siegeCount(week, st.clearedCamps.length) * clamp(sRaidMul(st), 0.5, 2)));
   g.siege = { week, total, spawned: 0, spawnT: 0.4, baseId: base.id, endsAt: st.worldTime + 230 };
   st.lastSiegeWeek = week;
   g.audio.raid();
@@ -567,7 +574,7 @@ function spawnSiegeEnemy(g: Any, s: Any, base: Any): void {
     const y = g.surfaceSpawnPoint(x, z) ?? g.world.floorBelow(x, z, base.y + 6, 12);
     if (y === null) continue;
     // hero units: a zombie boss and a bandit captain lead the assault
-    if (i === 0) { g.spawnZombieAt('boss', x, z, y, { raid: true, baseId: base.id, bonusLevel: 2 + week, eventTag: 'siege', aggro: true }); g.ui.toast('A Raid Boss leads the siege!', 'error'); return; }
+    if (i === 0 && wsVal(g.state, 'bossDifficulty') > 0) { g.spawnZombieAt('boss', x, z, y, { raid: true, baseId: base.id, bonusLevel: 2 + week, eventTag: 'siege', aggro: true }); g.ui.toast('A Raid Boss leads the siege!', 'error'); return; }
     if (i === 1) {
       const m = g.spawnNpc({ type: 'bandit_captain', x, z, y, faction: 'bandit', role: 'melee', eventTag: 'siege', level: 10 + week * 2 });
       if (m) { m.boss = true; g.ui.toast('A Bandit Captain commands the siege!', 'error'); }

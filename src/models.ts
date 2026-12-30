@@ -545,8 +545,71 @@ export function buildPalModel(sp: PalSpecies): CreatureModel {
     const halo = part(root, G.octa, glowColorFor(sp), 0, height + 0.12, 0.12, 0.08 + sp.rarity * 0.02, 0.14 + sp.rarity * 0.03, 0.08 + sp.rarity * 0.02, 0, 0, 0, 'glow');
     halo.userData.spin = true;
   }
+  // ---- genetics assembly: variant parts, inherited second-archetype features and mutations ----
+  const hyParts = sp.parts || [];
+  const has = (k: string): boolean => hyParts.includes(k);
+  const glowC = (sp.palette && sp.palette.glow) || glowColorFor(sp);
+  const sec = sp.secondArch;
+  const topY = height;
+  // ears / horns / crown on the head
+  if (head && (has('ears') || sec === 'critter' || sec === 'vulpine' || sec === 'deer')) {
+    for (const s of [-1, 1]) part(head, G.cone, accent, s * 0.24, 0.3, 0.02, 0.1, 0.34, 0.08, 0, 0, s * -0.35);
+  }
+  if (head && (has('horns') || sec === 'dragon' || sec === 'brute')) {
+    for (const s of [-1, 1]) part(head, G.cone4, belly, s * 0.17, 0.34, 0.05, 0.07, 0.42, 0.07, -0.25, 0, s * -0.28);
+  }
+  if (head && (has('crown') || sec === 'insect' || sec === 'deer')) {
+    for (let i = -1; i <= 1; i++) part(head, G.octa, has('crystals') ? glowC : accent, i * 0.13, 0.36 + (i === 0 ? 0.06 : 0), 0.02, 0.07, 0.16, 0.07, 0, 0, i * 0.25, i === 0 ? 'glow' : 'lam');
+  }
+  // wings (base archetype wings + extra wings from mutation or secondary avian/dragon archetype)
+  const addWings = (y: number, z: number, span: number, extra = false): void => {
+    for (const s of [-1, 1]) {
+      const w = group(root, s * 0.28, y, z);
+      part(w, G.icoLow, extra && has('glow') ? glowC : accent, s * span * 0.5, 0.1, 0.05, span, 0.34, 0.14, 0, 0, s * 0.25);
+      part(w, G.box, main, s * span * 0.35, -0.05, 0.04, span * 0.55, 0.1, 0.12, 0, 0, s * 0.2);
+      wings.push({ obj: w, side: s, base: -0.2 });
+    }
+  };
+  if (has('wing2')) addWings(topY * 0.78, 0.28, 1.15, true);
+  else if (sec === 'avian' || sec === 'dragon') addWings(topY * 0.74, 0.24, 1.05);
+  if (has('fins') || sec === 'aqua') {
+    part(root, G.icoLow, accent, 0, topY * 0.6, 0.42, 0.12, 0.3, 0.42, 0.5);
+    for (const s of [-1, 1]) part(root, G.cone, accent, s * 0.42, topY * 0.55, 0.1, 0.08, 0.26, 0.22, 0, 0, s * -0.9);
+  }
+  // armor plates (elemental armor mutation, crystal growths, golem/brute secondary archetype)
+  if (has('armor') || sec === 'golem' || sec === 'brute') {
+    part(root, G.icoLow, has('crystals') ? glowC : accent, 0, topY * 0.62, -0.08, 0.56, 0.5, 0.5);
+    for (const s of [-1, 1]) part(root, G.box, main, s * 0.4, topY * 0.58, 0.02, 0.14, 0.38, 0.46, 0, 0, s * 0.18);
+    if (head) part(head, G.box, accent, 0, 0.2, -0.12, 0.34, 0.12, 0.22);
+  }
+  if (has('crystals')) {
+    for (let i = 0; i < 5; i++) {
+      const s = i % 2 === 0 ? 1 : -1, k = Math.floor(i / 2);
+      part(root, G.cone4, glowC, s * (0.26 + k * 0.1), topY * (0.86 - k * 0.12), 0.22 + k * 0.12, 0.08, 0.34 + k * 0.06, 0.08, -0.35, 0, s * -0.4, 'glow');
+    }
+  }
+  // glowing markings
+  if (has('glow')) {
+    for (let i = 0; i < 3; i++) part(root, G.box, glowC, 0, topY * (0.5 + i * 0.14), -0.36 - i * 0.01, 0.3 - i * 0.05, 0.045, 0.035, 0, 0, 0, 'glow');
+    if (head) part(head, G.box, glowC, 0, 0.02, -0.34, 0.22, 0.05, 0.03, 0, 0, 0, 'glow');
+  }
+  // coat patterns: spots and stripes
+  if (has('spots')) for (let i = 0; i < 4; i++) part(root, G.icoLow, accent, (i % 2 ? 1 : -1) * 0.3, topY * (0.56 + (i > 1 ? 0.16 : 0)), 0.12 + (i % 2) * 0.12, 0.1, 0.08, 0.1);
+  if (has('stripes') || sec === 'serpent') for (let i = 0; i < 3; i++) part(root, G.box, accent, 0, topY * (0.46 + i * 0.12), 0.3 - i * 0.02, 0.46, 0.05, 0.06);
+  if (has('scale') || has('scales') || sec === 'serpent') part(root, G.icoLow, accent, 0, topY * 0.55, 0.26, 0.34, 0.3, 0.3);
+  // second tail / extra tail from mutation or secondary critter/vulpine/simian archetype
+  if (has('tail2') || sec === 'vulpine' || sec === 'critter' || sec === 'simian') {
+    const t2 = group(root, 0, topY * 0.5, 0.42);
+    part(t2, G.cone4, accent, -0.22, 0.14, 0.26, 0.11, 0.42, 0.11, 0.85, 0, -0.35);
+    part(t2, G.cone4, accent, 0.22, 0.14, 0.26, 0.11, 0.42, 0.11, 0.85, 0, 0.35);
+    if (has('glow')) part(t2, G.octa, glowC, 0, 0.3, 0.5, 0.1, 0.14, 0.1, 0, 0, 0, 'glow');
+  }
+  // body scale (variant size, giant and miniature mutations)
+  const bodyScale = sp.bodyScale || 1;
+  root.scale.setScalar(bodyScale);
+  const scaledHeight = height * bodyScale;
   finish(root);
-  return { root, kind: 'pal', legs, arms, wings, tail, head, hover, height };
+  return { root, kind: 'pal', legs, arms, wings, tail, head, hover: hover * bodyScale, height: scaledHeight };
 }
 
 function glowColorFor(sp: PalSpecies): string {
@@ -680,7 +743,7 @@ export function animateCreature(m: CreatureModel, t: number, move: number, mode:
   const moving = move > 0.05;
   const walk = Math.min(1.25, move);
   const damp = Math.min(1, dt * 10);
-  const work = mode === 'work', attack = mode === 'attack';
+  const work = mode === 'work', attack = mode === 'attack', fly = mode === 'fly', swim = mode === 'swim';
   if (m.kind === 'player') {
     for (let i = 0; i < m.legs.length; i++) {
       const target = moving ? Math.sin(t * 10.5 * walk + i * Math.PI) * 0.72 * Math.min(1, walk) : 0;
@@ -695,7 +758,7 @@ export function animateCreature(m: CreatureModel, t: number, move: number, mode:
     return;
   }
   for (let i = 0; i < m.legs.length; i++) {
-    const target = moving ? Math.sin(t * 8.5 * (0.65 + walk * 0.55) + i * Math.PI * 0.5) * (m.kind === 'zombie' ? 0.55 : 0.62) * Math.min(1, walk) : 0;
+    const target = fly ? 0.45 : moving ? Math.sin(t * (swim ? 6.5 : 8.5) * (0.65 + walk * 0.55) + i * Math.PI * 0.5) * (m.kind === 'zombie' ? 0.55 : swim ? 0.8 : 0.62) * Math.min(1, walk) : 0;
     m.legs[i].rotation.x += (target - m.legs[i].rotation.x) * damp;
   }
   for (let i = 0; i < m.arms.length; i++) {
@@ -713,8 +776,8 @@ export function animateCreature(m: CreatureModel, t: number, move: number, mode:
     }
   }
   for (const w of m.wings) {
-    const speed = work ? 9 : attack ? 18 : moving ? 15 : 5;
-    const amp = moving || work || attack ? 0.58 : 0.24;
+    const speed = fly ? 21 : work ? 9 : attack ? 18 : moving ? 15 : 5;
+    const amp = fly ? 0.88 : moving || work || attack ? 0.58 : 0.24;
     const target = w.base * w.side + Math.sin(t * speed + (w.side > 0 ? 0 : Math.PI)) * amp * w.side + (attack ? 0.25 * w.side : 0);
     w.obj.rotation.z += (target - w.obj.rotation.z) * Math.min(1, dt * 12);
   }
