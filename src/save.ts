@@ -60,6 +60,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     defenseBest: 0,
     tutorialStep: 0,
     tutorialOff: false,
+    seenTips: [],
     companionCmd: 'follow',
     bagTier: 1,
     bagOrder: [],
@@ -100,6 +101,7 @@ export function normalizeState(s: GameState): GameState {
   s.defenseBest = typeof s.defenseBest === 'number' ? s.defenseBest : 0;
   s.tutorialStep = typeof s.tutorialStep === 'number' ? s.tutorialStep : 0;
   s.tutorialOff = !!s.tutorialOff;
+  s.seenTips = Array.isArray(s.seenTips) ? s.seenTips.filter((x) => typeof x === 'string') : [];
   s.companionCmd = s.companionCmd === 'stay' || s.companionCmd === 'attack' ? s.companionCmd : 'follow';
   // bag and looting expansion migrations: old saves keep every item and stay on the 20-slot tier
   s.bagTier = Number.isFinite(s.bagTier) ? Math.max(1, Math.min(3, Math.floor(s.bagTier as number))) : 1;

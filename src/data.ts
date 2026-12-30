@@ -14,6 +14,7 @@ export const B = {
   DIAMOND_ORE: 38, EMERALD_ORE: 39, RUBY_ORE: 40, SAPPHIRE_ORE: 41, AMETHYST_ORE: 42,
   CRYSTAL: 43, PLANKS: 44, STONE_BRICKS: 45, BRICKS: 46, CONCRETE: 47, METAL_BLOCK: 48,
   ALLOY_BLOCK: 49, GLASS: 50, CACTUS: 51, BASALT: 52, MOSSY_STONE: 53, ASH: 54, BERRY_BUSH: 55,
+  STAR_ORE: 56,
 } as const;
 
 export type BlockId = number;
@@ -96,7 +97,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 40, name: 'Ruby Ore', tiles: tileOre(T.RUBY_ORE), hardness: 5.5, tool: 'pickaxe', tier: 4, drop: { item: 'ruby', min: 1, max: 1 }, xp: 18, noise: 1.4 },
   { id: 41, name: 'Sapphire Ore', tiles: tileOre(T.SAPPHIRE_ORE), hardness: 5.5, tool: 'pickaxe', tier: 4, drop: { item: 'sapphire', min: 1, max: 1 }, xp: 18, noise: 1.4 },
   { id: 42, name: 'Amethyst Ore', tiles: tileOre(T.AMETHYST_ORE), hardness: 3.8, tool: 'pickaxe', tier: 2, drop: { item: 'amethyst', min: 1, max: 1 }, xp: 8, noise: 1.2 },
-  { id: 43, name: 'Ancient Crystal', tiles: tileAll(T.CRYSTAL), hardness: 3.2, tool: 'pickaxe', tier: 2, drop: { item: 'ancient_crystal', min: 1, max: 2 }, emissive: true, xp: 10, noise: 1.0 },
+  { id: 43, name: 'Ancient Crystal', tiles: tileAll(T.CRYSTAL), hardness: 3.2, tool: 'pickaxe', tier: 5, drop: { item: 'ancient_crystal', min: 1, max: 2 }, emissive: true, xp: 10, noise: 1.0 },
   { id: 44, name: 'Planks', tiles: [T.PLANKS, T.PLANKS, T.PLANKS], hardness: 1.1, tool: 'axe', tier: 0, drop: { item: 'planks', min: 1, max: 1 }, placeItem: 'planks', noise: 0.8 },
   { id: 45, name: 'Stone Bricks', tiles: tileAll(T.STONE_BRICKS), hardness: 2.8, tool: 'pickaxe', tier: 0, drop: { item: 'stone_bricks', min: 1, max: 1 }, placeItem: 'stone_bricks', noise: 1.0 },
   { id: 46, name: 'Bricks', tiles: tileAll(T.BRICKS), hardness: 2.8, tool: 'pickaxe', tier: 0, drop: { item: 'bricks', min: 1, max: 1 }, placeItem: 'bricks', noise: 1.0 },
@@ -109,6 +110,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 53, name: 'Mossy Stone', tiles: tileAll(T.MOSSY_STONE), hardness: 2.4, tool: 'pickaxe', tier: 0, drop: { item: 'mossy_stone', min: 1, max: 1 }, placeItem: 'mossy_stone', noise: 0.9 },
   { id: 54, name: 'Volcanic Ash', tiles: tileAll(T.ASH), hardness: 0.4, tool: 'shovel', tier: 0, drop: { item: 'ash', min: 1, max: 1 }, placeItem: 'ash', noise: 0.4 },
   { id: 55, name: 'Berry Bush', tiles: tileAll(T.BERRY_BUSH), hardness: 0.4, tool: 'hand', tier: 0, drop: { item: 'berries', min: 2, max: 3 }, placeItem: 'berry_bush' },
+  { id: 56, name: 'Starfall Ore', tiles: tileAll(T.ICE), hardness: 11, tool: 'pickaxe', tier: 6, drop: { item: 'star_shard', min: 1, max: 2 }, emissive: true, xp: 35, noise: 1.5 },
 ];
 
 export const isOpaqueBlock = (id: number): boolean => {
@@ -248,29 +250,24 @@ const blockItems: [string, string, number, IconShape, string, string][] = [
 for (const [id, name, block, shape, c1, c2] of blockItems) item(id, name, shape, c1, c2, 99, 'block', { placeBlock: block, wood: id.endsWith('_log') });
 
 // Tools, weapons, armor -----------------------------------------------------------
+// Every tool tier opens new blocks: 1 wood, 2 stone, 3 copper, 4 iron, 5 steel, 6 crystal.
+export const TOOL_TIER_NAMES = ['', 'Wooden', 'Stone', 'Copper', 'Iron', 'Steel', 'Crystal'];
+export const TOOL_TIER_IDS = ['wooden', 'stone', 'copper', 'iron', 'steel', 'crystal'];
 const tiers: [string, string, number, number, number, string][] = [
   ['wooden', 'Wooden', 1, 2.2, 2, '#b58a55'], ['stone', 'Stone', 2, 3.0, 3, '#9aa2a9'],
-  ['copper', 'Copper', 2, 4.0, 4, '#d98048'], ['iron', 'Iron', 3, 5.2, 5, '#c2ceda'],
-  ['steel', 'Steel', 4, 7.0, 7, '#7f96ac'], ['crystal', 'Crystal', 5, 9.0, 10, '#a77bff'],
+  ['copper', 'Copper', 3, 4.0, 4, '#d98048'], ['iron', 'Iron', 4, 5.2, 5, '#c2ceda'],
+  ['steel', 'Steel', 5, 7.0, 7, '#7f96ac'], ['crystal', 'Crystal', 6, 9.0, 10, '#a77bff'],
 ];
 for (const [tid, tname, tier, speed, dmg, color] of tiers) {
   const dur = [90, 150, 240, 360, 520, 800][tier - 1];
-  if (tid !== 'stone' && tid !== 'copper' || true) {
-    item(`${tid}_pickaxe`, `${tname} Pickaxe`, 'pickaxe', color, '#d9b382', 1, 'tool', { tool: { kind: 'pickaxe', tier, speed, damage: dmg, durability: dur }, desc: `Mining power ${speed.toFixed(1)}. Required tier ${tier}.` });
-  }
-  if (['wooden', 'stone', 'copper', 'iron', 'steel'].includes(tid)) {
-    item(`${tid}_axe`, `${tname} Axe`, 'axe', color, '#d9b382', 1, 'tool', { tool: { kind: 'axe', tier, speed: speed * 1.15, damage: dmg + 1, durability: dur }, desc: 'Chops logs and wooden blocks quickly. Also works as a weapon.' });
-  }
-  if (['wooden', 'stone', 'iron'].includes(tid)) {
-    item(`${tid}_shovel`, `${tname} Shovel`, 'shovel', color, '#d9b382', 1, 'tool', { tool: { kind: 'shovel', tier, speed: speed * 1.25, damage: dmg - 1, durability: dur }, desc: 'Digs dirt, sand, gravel and snow quickly.' });
-  }
-  if (tid !== 'copper' || true) {
-    item(`${tid}_sword`, `${tname} Sword`, 'sword', color, '#e8f1ff', 1, 'weapon', { tool: { kind: 'sword', tier, speed: 1, damage: dmg + 5, durability: dur + 20 }, desc: `Melee damage ${dmg + 5}.` });
-  }
+  item(`${tid}_pickaxe`, `${tname} Pickaxe`, 'pickaxe', color, '#d9b382', 1, 'tool', { tool: { kind: 'pickaxe', tier, speed, damage: dmg, durability: dur }, desc: `Mining tier ${tier}. Mining power ${speed.toFixed(1)}. Required mining tier ${tier}.` });
+  item(`${tid}_axe`, `${tname} Axe`, 'axe', color, '#d9b382', 1, 'tool', { tool: { kind: 'axe', tier, speed: speed * 1.15, damage: dmg + 1, durability: dur }, desc: `Mining tier ${tier}. Chops logs and wooden blocks quickly. Also works as a weapon.` });
+  item(`${tid}_shovel`, `${tname} Shovel`, 'shovel', color, '#d9b382', 1, 'tool', { tool: { kind: 'shovel', tier, speed: speed * 1.25, damage: Math.max(1, dmg - 1), durability: dur }, desc: `Mining tier ${tier}. Digs dirt, sand, gravel and snow quickly.` });
+  item(`${tid}_sword`, `${tname} Sword`, 'sword', color, '#e8f1ff', 1, 'weapon', { tool: { kind: 'sword', tier, speed: 1, damage: dmg + 5, durability: dur + 20 }, desc: `Mining tier ${tier}. Melee damage ${dmg + 5}.` });
+  item(`${tid}_hammer`, `${tname} Hammer`, 'hammer', color, '#6f7e8c', 1, 'tool', { tool: { kind: 'hammer', tier, speed: 2.0, damage: dmg + 2, durability: dur + 10 }, desc: `Mining tier ${tier}. A heavy building hammer. Strong against armoured foes.` });
 }
-for (const [id, name, dmg, dur, c1] of [
-  ['wooden_hammer', 'Wooden Hammer', 4, 160, '#b58a55'], ['iron_hammer', 'Iron Hammer', 8, 420, '#c2ceda'],
-] as [string, string, number, number, string][]) item(id, name, 'hammer', c1, '#6f7e8c', 1, 'tool', { tool: { kind: 'hammer', tier: id.startsWith('iron') ? 3 : 1, speed: 2.0, damage: dmg, durability: dur }, desc: 'A heavy building hammer. Strong against armoured foes.' });
+item('star_shard', 'Star Shard', 'crystal', '#bff4ff', '#ffffff', 99, 'resource', { desc: 'A glowing shard from Starfall Ore, found only deep underground. Needs a Crystal Pickaxe. Used to forge the Starlight Blade.' });
+item('starlight_sword', 'Starlight Blade', 'sword', '#c9f7ff', '#ffd86a', 1, 'weapon', { tool: { kind: 'sword', tier: 6, speed: 1, damage: 21, durability: 950 }, desc: 'The finest blade in the Wildlands. Melee damage 21. Forged from Star Shards.' });
 item('bow', 'Hunting Bow', 'bow', '#a9794b', '#e8e0cf', 1, 'weapon', { tool: { kind: 'bow', tier: 1, speed: 1, damage: 14, durability: 220, range: 26 }, desc: 'Fires arrows at the nearest target in your aim.' });
 item('crossbow', 'Iron Crossbow', 'crossbow', '#6f7e8c', '#b9884f', 1, 'weapon', { tool: { kind: 'crossbow', tier: 3, speed: 1, damage: 24, durability: 420, range: 30 }, desc: 'A slow, hard-hitting ranged weapon.' });
 
@@ -297,6 +294,60 @@ for (const seed of ECON_ITEMS) {
 export const ITEMS: Record<string, ItemDef> = {};
 for (const it of ITEMS_LIST) ITEMS[it.id] = it;
 export const ITEM_IDS = Object.keys(ITEMS);
+
+/** Next tool tier of the same kind in the six-step ladder, or null. */
+export function nextToolId(id: string): string | null {
+  const def = ITEMS[id];
+  if (!def?.tool) return null;
+  const kind = def.tool.kind;
+  if (!['pickaxe', 'axe', 'shovel', 'sword', 'hammer'].includes(kind)) return null;
+  const idx = TOOL_TIER_IDS.indexOf(id.split('_')[0]);
+  if (idx < 0 || idx >= TOOL_TIER_IDS.length - 1) return null;
+  const next = `${TOOL_TIER_IDS[idx + 1]}_${kind}`;
+  return ITEMS[next]?.tool ? next : null;
+}
+/** Previous tool tier of the same kind, or null. */
+export function prevToolId(id: string): string | null {
+  const def = ITEMS[id];
+  if (!def?.tool) return null;
+  const kind = def.tool.kind;
+  if (!['pickaxe', 'axe', 'shovel', 'sword', 'hammer'].includes(kind)) return null;
+  const idx = TOOL_TIER_IDS.indexOf(id.split('_')[0]);
+  if (idx <= 0) return null;
+  const prev = `${TOOL_TIER_IDS[idx - 1]}_${kind}`;
+  return ITEMS[prev]?.tool ? prev : null;
+}
+const toolRecipe = (itemId: string): Recipe | undefined => RECIPES.find(r => r.out.item === itemId);
+/** Upgrade a tool in place: the next tier recipe cost, minus one wood handle and one head material that you reuse. */
+export function toolUpgradeCost(id: string): Cost[] | null {
+  const next = nextToolId(id);
+  if (!next) return null;
+  const r = toolRecipe(next);
+  if (!r) return null;
+  let discountedHead = false;
+  const out: Cost[] = [];
+  for (const c of r.cost) {
+    let n = c.count;
+    if (c.item === 'anywood') n = Math.max(0, n - 1);
+    else if (!discountedHead) { n = Math.max(0, n - 1); discountedHead = true; }
+    if (n > 0) out.push({ item: c.item, count: n });
+  }
+  return out;
+}
+/** Materials returned when a tool is salvaged: half of its recipe cost, rounded down. */
+export function toolSalvageItems(id: string): Cost[] {
+  const r = toolRecipe(id);
+  if (!r) return [];
+  const out: Cost[] = [];
+  for (const c of r.cost) {
+    const n = Math.floor(c.count / 2);
+    if (n <= 0) continue;
+    const item = c.item === 'anywood' ? 'oak_log' : c.item;
+    const prev = out.find(x => x.item === item);
+    if (prev) prev.count += n; else out.push({ item, count: n });
+  }
+  return out;
+}
 
 export function itemName(id: string): string {
   if (id === 'anywood' || id === 'wood') return 'Any Wood';
@@ -332,6 +383,7 @@ recipe('stone_pickaxe', 'stone_pickaxe', 1, [W(2), { item: 'stone', count: 5 }],
 recipe('stone_axe', 'stone_axe', 1, [W(2), { item: 'stone', count: 4 }], 'workbench', 'Tools', 6, 0.8);
 recipe('stone_shovel', 'stone_shovel', 1, [W(2), { item: 'stone', count: 3 }], 'workbench', 'Tools', 6, 0.8);
 recipe('stone_sword', 'stone_sword', 1, [W(2), { item: 'stone', count: 4 }], 'workbench', 'Weapons', 6, 0.8);
+recipe('stone_hammer', 'stone_hammer', 1, [W(2), { item: 'stone', count: 5 }], 'workbench', 'Tools', 6, 0.8);
 recipe('wooden_hammer', 'wooden_hammer', 1, [W(4)], 'workbench', 'Tools', 6, 0.8);
 recipe('bow', 'bow', 1, [W(4), { item: 'fiber', count: 6 }], 'workbench', 'Weapons', 8, 1.0);
 recipe('arrows', 'arrows', 8, [W(1), { item: 'stone', count: 2 }, { item: 'feather', count: 1 }], 'workbench', 'Weapons', 4, 0.6);
@@ -358,6 +410,8 @@ recipe('alloy_block', 'alloy_block', 1, [{ item: 'pal_alloy', count: 3 }], 'smel
 // Anvil
 recipe('copper_pickaxe', 'copper_pickaxe', 1, [W(2), { item: 'copper_ingot', count: 4 }], 'anvil', 'Tools', 10, 1.0);
 recipe('copper_axe', 'copper_axe', 1, [W(2), { item: 'copper_ingot', count: 3 }], 'anvil', 'Tools', 10, 1.0);
+recipe('copper_shovel', 'copper_shovel', 1, [W(2), { item: 'copper_ingot', count: 2 }], 'anvil', 'Tools', 10, 1.0);
+recipe('copper_hammer', 'copper_hammer', 1, [W(2), { item: 'copper_ingot', count: 4 }], 'anvil', 'Tools', 10, 1.0);
 recipe('copper_sword', 'copper_sword', 1, [W(2), { item: 'copper_ingot', count: 4 }], 'anvil', 'Weapons', 10, 1.0);
 recipe('iron_pickaxe', 'iron_pickaxe', 1, [W(2), { item: 'iron_ingot', count: 4 }], 'anvil', 'Tools', 14, 1.1);
 recipe('iron_axe', 'iron_axe', 1, [W(2), { item: 'iron_ingot', count: 3 }], 'anvil', 'Tools', 14, 1.1);
@@ -365,7 +419,10 @@ recipe('iron_shovel', 'iron_shovel', 1, [W(2), { item: 'iron_ingot', count: 2 }]
 recipe('iron_sword', 'iron_sword', 1, [W(2), { item: 'iron_ingot', count: 4 }], 'anvil', 'Weapons', 14, 1.1);
 recipe('iron_hammer', 'iron_hammer', 1, [W(2), { item: 'iron_ingot', count: 5 }], 'anvil', 'Tools', 14, 1.1);
 recipe('crossbow', 'crossbow', 1, [W(3), { item: 'iron_ingot', count: 3 }, { item: 'fiber', count: 4 }], 'anvil', 'Weapons', 16, 1.2);
+recipe('steel_pickaxe', 'steel_pickaxe', 1, [W(2), { item: 'steel_ingot', count: 4 }], 'anvil', 'Tools', 22, 1.3);
 recipe('steel_axe', 'steel_axe', 1, [W(2), { item: 'steel_ingot', count: 4 }], 'anvil', 'Tools', 22, 1.3);
+recipe('steel_shovel', 'steel_shovel', 1, [W(2), { item: 'steel_ingot', count: 2 }], 'anvil', 'Tools', 20, 1.2);
+recipe('steel_hammer', 'steel_hammer', 1, [W(2), { item: 'steel_ingot', count: 5 }], 'anvil', 'Tools', 22, 1.3);
 recipe('steel_sword', 'steel_sword', 1, [W(2), { item: 'steel_ingot', count: 5 }], 'anvil', 'Weapons', 22, 1.3);
 recipe('hide_armor', 'hide_armor', 1, [{ item: 'hide', count: 4 }, { item: 'cloth', count: 2 }, { item: 'fiber', count: 3 }], 'anvil', 'Armor', 12, 1.2);
 recipe('iron_armor', 'iron_armor', 1, [{ item: 'iron_ingot', count: 6 }, { item: 'hide', count: 2 }, { item: 'cloth', count: 2 }], 'anvil', 'Armor', 20, 1.4);
@@ -391,7 +448,11 @@ recipe('pal_alloy_armor', 'pal_alloy_armor', 1, [{ item: 'pal_alloy', count: 4 }
 recipe('elite_sphere', 'elite_sphere', 1, [{ item: 'pal_alloy', count: 1 }, { item: 'pal_essence', count: 3 }, { item: 'electric_shard', count: 3 }, { item: 'dark_shard', count: 2 }], 'assembler', 'Pal Spheres', 30, 1.4);
 recipe('legendary_sphere', 'legendary_sphere', 1, [{ item: 'monster_core', count: 1 }, { item: 'legendary_ore', count: 1 }, { item: 'pal_essence', count: 4 }, { item: 'ancient_crystal', count: 2 }], 'assembler', 'Pal Spheres', 50, 1.6);
 recipe('crystal_pickaxe', 'crystal_pickaxe', 1, [{ item: 'ancient_crystal', count: 4 }, W(2)], 'assembler', 'Tools', 35, 1.5);
+recipe('crystal_axe', 'crystal_axe', 1, [{ item: 'ancient_crystal', count: 4 }, W(2)], 'assembler', 'Tools', 35, 1.5);
+recipe('crystal_shovel', 'crystal_shovel', 1, [{ item: 'ancient_crystal', count: 3 }, W(2)], 'assembler', 'Tools', 32, 1.4);
+recipe('crystal_hammer', 'crystal_hammer', 1, [{ item: 'ancient_crystal', count: 5 }, W(2)], 'assembler', 'Tools', 35, 1.5);
 recipe('crystal_sword', 'crystal_sword', 1, [{ item: 'ancient_crystal', count: 5 }, W(2)], 'assembler', 'Weapons', 35, 1.5);
+recipe('starlight_sword', 'starlight_sword', 1, [{ item: 'star_shard', count: 4 }, { item: 'ancient_crystal', count: 4 }, W(2)], 'assembler', 'Weapons', 60, 1.8);
 recipe('refine_dark', 'dark_shard', 2, [{ item: 'amethyst', count: 2 }, { item: 'dark_shard', count: 1 }], 'assembler', 'Elements', 10, 0.9);
 recipe('refine_ice', 'ice_shard', 2, [{ item: 'snow', count: 4 }, { item: 'ice_shard', count: 1 }], 'assembler', 'Elements', 8, 0.8);
 recipe('refine_flying', 'flying_shard', 2, [{ item: 'feather', count: 2 }, { item: 'flying_shard', count: 1 }], 'assembler', 'Elements', 6, 0.8);
@@ -581,8 +642,8 @@ const RARITY_SETS: Set<string>[] = [
   new Set<string>(),
   new Set(['silver_ore', 'silver_ingot', 'iron_ingot', 'iron_ore', 'improved_sphere', 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_sword', 'iron_hammer', 'iron_armor', 'hide_armor', 'bow', 'bandage', 'healing_herb', 'cooked_meat', 'blueprint_smelting']),
   new Set(['ancient_crystal', 'pal_essence', 'diamond', 'emerald', 'ruby', 'sapphire', 'amethyst', 'platinum_ore', 'platinum_ingot', 'gold_ingot', 'steel_ingot', 'gold_ore', 'advanced_sphere', 'blueprint_alloy', 'blueprint_spheres', 'steel_pickaxe', 'steel_axe', 'steel_sword', 'crossbow']),
-  new Set(['pal_alloy', 'pal_alloy_armor', 'elite_sphere', 'crystal_pickaxe', 'crystal_sword']),
-  new Set(['legendary_ore', 'monster_core', 'colossus_crown', 'legendary_sphere']),
+  new Set(['pal_alloy', 'pal_alloy_armor', 'elite_sphere', 'crystal_pickaxe', 'crystal_axe', 'crystal_shovel', 'crystal_hammer', 'crystal_sword']),
+  new Set(['legendary_ore', 'monster_core', 'colossus_crown', 'legendary_sphere', 'star_shard', 'starlight_sword']),
 ];
 /** 0 common, 1 uncommon, 2 rare, 3 epic, 4 legendary. */
 export function itemRarity(id: string): number {
@@ -601,6 +662,7 @@ export function repairCostFor(id: string): Cost[] | null {
   if (p === 'iron') return [{ item: 'iron_ingot', count: 1 }];
   if (p === 'steel') return [{ item: 'steel_ingot', count: 1 }];
   if (p === 'crystal') return [{ item: 'ancient_crystal', count: 1 }];
+  if (p === 'starlight') return [{ item: 'star_shard', count: 1 }];
   if (p === 'crossbow') return [{ item: 'iron_ingot', count: 1 }];
   if (id === 'bow') return [{ item: 'fiber', count: 2 }];
   if (id === 'wooden_hammer') return [{ item: 'anywood', count: 1 }];
@@ -660,23 +722,25 @@ export const QUALITY_SETTINGS: Record<Quality, { radius: number; pixelRatio: num
   high: { radius: 6, pixelRatio: 2, shadows: true, shadowSize: 2048, wildPals: 18, mobs: 24, grass: 1300 },
 };
 
-export const OBJECTIVES: { title: string; hint: string }[] = [
-  { title: 'Stranded in the Wildlands', hint: 'Aim at a tree or the ground and hold MINE / left click to gather 6 wood.' },
-  { title: 'Shape Your First Tools', hint: 'Open PACK → Crafting. Craft planks, a Wooden Pickaxe and a Wooden Axe, then place a Workbench from BUILD.' },
-  { title: 'A Roof Against the Night', hint: 'Gather stone with your pickaxe and place 8 building blocks from the BUILD menu.' },
-  { title: 'Stone and Steel', hint: 'Craft at least one stone tool at a Workbench or in your pack.' },
-  { title: 'First Companion', hint: 'Craft a Basic Pal Sphere, weaken a wild Pal, then throw a sphere to capture it.' },
-  { title: 'Seeds of Tomorrow', hint: 'Build a Farm Plot (requires a Palbox) and harvest berries or crops.' },
-  { title: 'A Place to Call Home', hint: 'Place a Palbox from BUILD to found your first base.' },
-  { title: 'Working Together', hint: 'Deploy a captured Pal to your base and let it work at a station.' },
-  { title: 'Metal and Magic', hint: 'Build a Furnace and smelt your first metal ingot.' },
-  { title: 'Advanced Workshop', hint: 'Build an Anvil or Smelter and craft an iron item.' },
-  { title: 'Into the Deep', hint: 'Explore or dig underground and reach depth 30.' },
-  { title: 'Next Generation', hint: 'Build a Breeding Facility and Incubator, then hatch an egg.' },
-  { title: 'Hold the Line', hint: 'Build a Turret, Spike Trap or Watchtower inside your base.' },
-  { title: 'Deep Delver', hint: 'Reach depth 90 below the surface.' },
-  { title: 'Elemental Power', hint: 'Obtain an elemental shard, Pal Essence or Ancient Crystal.' },
-  { title: 'Legendary Collector', hint: 'Capture an Epic or Legendary Pal, or defeat a boss.' },
-  { title: 'Industrial Age', hint: 'Build an Industrial Assembler or Smelter.' },
-  { title: 'Wildlands Master', hint: 'Upgrade a base to level 5 and survive a night raid. The wildlands are yours.' },
+export interface ObjectiveGo { label: string; action: 'craft' | 'build' | 'pals' | 'paldex' | 'tip' | 'help'; arg?: string }
+export interface ObjectiveDef { title: string; hint: string; go?: ObjectiveGo }
+export const OBJECTIVES: ObjectiveDef[] = [
+  { title: 'Stranded in the Wildlands', hint: 'Aim at a tree or the ground and hold MINE / left click to gather 6 wood.', go: { label: 'Quick Start', action: 'help' } },
+  { title: 'Shape Your First Tools', hint: 'Open PACK → Crafting. Craft planks, a Wooden Pickaxe and a Wooden Axe, then place a Workbench from BUILD.', go: { label: 'Open Crafting', action: 'craft', arg: 'wooden_pickaxe' } },
+  { title: 'A Roof Against the Night', hint: 'Gather stone with your pickaxe and place 8 building blocks from the BUILD menu.', go: { label: 'Open Build', action: 'build', arg: 'Stone' } },
+  { title: 'Stone and Steel', hint: 'Craft at least one stone tool at a Workbench or in your pack.', go: { label: 'Open Crafting', action: 'craft', arg: 'stone_pickaxe' } },
+  { title: 'First Companion', hint: 'Craft a Basic Pal Sphere, weaken a wild Pal, then throw a sphere to capture it.', go: { label: 'Open Crafting', action: 'craft', arg: 'basic_sphere' } },
+  { title: 'Seeds of Tomorrow', hint: 'Build a Farm Plot (requires a Palbox) and harvest berries or crops.', go: { label: 'Open Build', action: 'build', arg: 'Farming' } },
+  { title: 'A Place to Call Home', hint: 'Place a Palbox from BUILD to found your first base.', go: { label: 'Open Build', action: 'build', arg: 'Pal' } },
+  { title: 'Working Together', hint: 'Deploy a captured Pal to your base and let it work at a station.', go: { label: 'Open Pals', action: 'pals', arg: 'box' } },
+  { title: 'Metal and Magic', hint: 'Build a Furnace and smelt your first metal ingot.', go: { label: 'Open Build', action: 'build', arg: 'Production' } },
+  { title: 'Advanced Workshop', hint: 'Build an Anvil or Smelter and craft an iron item.', go: { label: 'Open Crafting', action: 'craft', arg: 'iron_pickaxe' } },
+  { title: 'Into the Deep', hint: 'Explore or dig underground and reach depth 30.', go: { label: 'How to Dig', action: 'tip', arg: 'Dig down with stairs or find a cave entrance. Place torches and carry food. Reach depth 30.' } },
+  { title: 'Next Generation', hint: 'Build a Breeding Facility and Incubator, then hatch an egg.', go: { label: 'Open Build', action: 'build', arg: 'Breeding' } },
+  { title: 'Hold the Line', hint: 'Build a Turret, Spike Trap or Watchtower inside your base.', go: { label: 'Open Build', action: 'build', arg: 'Defense' } },
+  { title: 'Deep Delver', hint: 'Reach depth 90 below the surface.', go: { label: 'How to Dig Deeper', action: 'tip', arg: 'Keep digging. Better pickaxes open harder rock. Iron, steel and crystal tools work well below depth 90. Bring food and torches.' } },
+  { title: 'Elemental Power', hint: 'Obtain an elemental shard, Pal Essence or Ancient Crystal.', go: { label: 'Where to Find Crystals', action: 'tip', arg: 'Ancient Crystal glows cyan deep underground and needs a Steel Pickaxe. Crystal Mines also produce it. Starfall Ore needs a Crystal Pickaxe.' } },
+  { title: 'Legendary Collector', hint: 'Capture an Epic or Legendary Pal, or defeat a boss.', go: { label: 'Open Paldex', action: 'paldex' } },
+  { title: 'Industrial Age', hint: 'Build an Industrial Assembler or Smelter.', go: { label: 'Open Build', action: 'build', arg: 'Production' } },
+  { title: 'Wildlands Master', hint: 'Upgrade a base to level 5 and survive a night raid. The wildlands are yours.', go: { label: 'Open Pals', action: 'pals', arg: 'base' } },
 ];

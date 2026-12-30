@@ -14,7 +14,7 @@ export type DepositKind = 'coal' | 'copper' | 'iron' | 'silver' | 'gold' | 'crys
 const GOLD_VALUES: Record<string, number> = {
   coal: 5, charcoal: 5, copper_ore: 9, iron_ore: 15, silver_ore: 28, gold_ore: 48, platinum_ore: 76,
   diamond: 135, emerald: 105, ruby: 145, sapphire: 140, amethyst: 52, ancient_crystal: 170,
-  legendary_ore: 240, monster_core: 320, pal_essence: 65, elemental_organ: 58,
+  legendary_ore: 240, monster_core: 320, pal_essence: 65, elemental_organ: 58, star_shard: 280,
   copper_ingot: 20, iron_ingot: 34, silver_ingot: 62, gold_ingot: 118, platinum_ingot: 185,
   steel_ingot: 82, pal_alloy: 210,
   grass_shard: 24, water_shard: 24, fire_shard: 24, earth_shard: 24, electric_shard: 26,
@@ -28,7 +28,8 @@ const GOLD_VALUES: Record<string, number> = {
   vegetables: 9, meat: 6, cooked_meat: 17, hide: 8, fur: 10, feather: 5, claw: 12, horn: 15, scale: 17,
   bone: 6, cloth: 9, medicine: 48, bandage: 24, arrows: 1,
   basic_sphere: 26, improved_sphere: 68, advanced_sphere: 155, elite_sphere: 330, legendary_sphere: 680,
-  bow: 42, crossbow: 135, wooden_hammer: 20, iron_hammer: 85,
+  bow: 42, crossbow: 135, wooden_hammer: 20, iron_hammer: 85, starlight_sword: 900,
+  stone_hammer: 42, copper_hammer: 78, steel_hammer: 190, crystal_hammer: 560,
   hide_armor: 85, iron_armor: 230, pal_alloy_armor: 540,
   blueprint_smelting: 190, blueprint_alloy: 360, blueprint_spheres: 240, colossus_crown: 1200,
 };

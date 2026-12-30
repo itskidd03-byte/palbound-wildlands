@@ -200,6 +200,7 @@ export interface GameState {
   defenseBest: number;
   tutorialStep: number;
   tutorialOff: boolean;
+  seenTips: string[];
   companionCmd: 'follow' | 'stay' | 'attack';
   // bag and looting expansion
   bagTier: number;

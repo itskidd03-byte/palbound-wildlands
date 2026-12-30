@@ -1,5 +1,5 @@
 import type { Game } from '../game';
-import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef, WORLD_SIZE, bagSlotsFor } from '../data';
+import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, BUILD_CATEGORIES, parseCost, baseLevelDef, WORLD_SIZE, bagSlotsFor } from '../data';
 import { icon } from './icons';
 import { renderPanelContent, esc } from './panels';
 import { clamp } from '../core/rng';
@@ -7,6 +7,7 @@ import { hasSave } from '../save';
 import { tutorialView, siegeView, dungeonView, expansionPois } from '../expansions-runtime';
 import { seasonOf, seasonDayOf } from '../expansions';
 import type { Quality, IconShape } from '../types';
+import { loadControlPrefs, saveControlPrefs, type ControlPrefs } from '../control-prefs';
 import {
   WORLD_PRESETS, WORLD_PRESET_BY_KEY, presetWorld, TECH_DEFS, inventoryWeight, sCarryCap,
   type WorldSettings, type WorldSettingKey, type WorldPresetKey,
@@ -51,6 +52,14 @@ export class UI {
   settingsFrom = 'menu';
   menuWorld: WorldSettings = presetWorld('balanced');
   menuTutorial = false;
+  /** Phone/touch control settings, saved per device. */
+  controls: ControlPrefs = loadControlPrefs();
+  salvagePending: string | null = null;
+  touchIntroStep = 0;
+  private touchIntroShown = false;
+  private touchUiSig = '';
+  private quickSig = '';
+  private focusSel = '';
   worldFrom: 'menu' | 'pause' | 'settings' = 'menu';
   activeFarmId: string | undefined;
   activeHumanId: string | undefined;
@@ -136,6 +145,7 @@ export class UI {
             <span class="obj-tag" id="hud-obj-tag">Objective 1/18</span>
             <b id="hud-obj-title"></b>
             <small id="hud-obj-hint"></small>
+            <button class="btn tiny cyan obj-go hidden" id="hud-obj-go" data-action="objective_go"></button>
           </div>
           <div class="tutorial panel-glass hidden" id="hud-tutorial">
             <div class="tut-top"><span class="obj-tag" id="hud-tut-step">Tutorial 1/9</span><button class="tut-skip" data-action="tutorial_skip" title="Hide tutorial hints">Skip</button></div>
@@ -164,11 +174,11 @@ export class UI {
             <button class="hud-btn" data-panel="bag" title="Open your inventory bag"><b>BAG</b><small id="bag-slot-label">20</small></button>
             <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
             <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
-            <button class="hud-btn" data-panel="paldex" title="Open the Paldex creature encyclopedia"><b>PALDEX</b><small>X</small></button>
-            <button class="hud-btn" data-panel="crew" title="Recruited humans, jobs, base market and building manager"><b>CREW</b><small>H</small></button>
+            <button class="hud-btn hidden" data-quick="paldex" data-panel="paldex" title="Open the Paldex creature encyclopedia"><b>PALDEX</b><small>X</small></button>
+            <button class="hud-btn hidden" data-quick="crew" data-panel="crew" title="Recruited humans, jobs, base market and building manager"><b>CREW</b><small>H</small></button>
             <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
-            <button class="hud-btn" data-panel="tech"><b>TECH</b><small>T</small></button>
-            <button class="hud-btn" id="ride-btn" data-action="mount_toggle" title="Ride your companion Pal with a compatible saddle (F)"><b id="ride-btn-label">RIDE</b><small>F</small></button>
+            <button class="hud-btn hidden" data-quick="tech" data-panel="tech"><b>TECH</b><small>T</small></button>
+            <button class="hud-btn hidden" data-quick="ride" id="ride-btn" data-action="mount_toggle" title="Ride your companion Pal with a compatible saddle (F)"><b id="ride-btn-label">RIDE</b><small>F</small></button>
             <button class="hud-btn" data-action="pause_open"><b>MENU</b><small>Esc</small></button>
           </div>
         </div>
@@ -194,17 +204,24 @@ export class UI {
           <div class="touch-actions">
             <button class="tbtn run" data-touch="sprint" id="tbtn-run">RUN</button>
             <button class="tbtn" data-touch="jump">JUMP</button>
-            <button class="tbtn" data-touch="descend">DOWN</button>
-            <button class="tbtn" data-touch="mount">RIDE</button>
-            <button class="tbtn" data-touch="use">USE</button>
+            <button class="tbtn hidden" data-touch="descend" id="tbtn-descend">DOWN</button>
+            <button class="tbtn hidden" data-touch="mount" id="tbtn-mount">RIDE</button>
+            <button class="tbtn hidden" data-touch="use" id="tbtn-use">USE</button>
             <button class="tbtn" data-touch="dodge">DODGE</button>
-            <button class="tbtn" data-touch="interact">E</button>
-            <button class="tbtn" data-touch="place">PLACE</button>
-            <button class="tbtn ball" data-touch="throw">BALL</button>
+            <button class="tbtn hidden ctx" data-touch="interact" id="tbtn-interact">E</button>
+            <button class="tbtn hidden" data-touch="place" id="tbtn-place">PLACE</button>
+            <button class="tbtn ball hidden" data-touch="throw" id="tbtn-ball">BALL</button>
             <button class="tbtn hit" data-touch="attack">HIT</button>
             <button class="tbtn mine" data-touch="mine">MINE</button>
           </div>
         </div>
+      </div>
+
+      <div id="touch-intro" class="touch-intro hidden" role="dialog" aria-label="Phone controls guide">
+        <div class="ti-top"><span class="obj-tag" id="touch-intro-step">Phone controls 1/3</span><button class="ti-skip" data-action="touch_intro_skip">Skip</button></div>
+        <b id="touch-intro-title"></b>
+        <small id="touch-intro-text"></small>
+        <div class="ti-row"><button class="btn tiny ghost" data-action="touch_intro_skip">Skip</button><button class="btn tiny primary" id="touch-intro-next" data-action="touch_intro_next">Next</button></div>
       </div>
 
       <div id="menu-screen" class="menu-screen">
@@ -279,6 +296,26 @@ export class UI {
     this.bindEvents();
     this.bindTouch();
     this.bindJoystick();
+    this.applyControls();
+  }
+
+  /** Apply phone layout and feedback preferences to the live controls. */
+  applyControls(): void {
+    const mc = document.getElementById('mobile-controls');
+    if (mc) {
+      mc.classList.toggle('lefty', this.controls.left);
+      mc.style.setProperty('--tbtn-scale', String(this.controls.scale));
+      mc.style.setProperty('--tbtn-gap', `${this.controls.gap}px`);
+      mc.style.setProperty('--tbtn-alpha', String(this.controls.opacity));
+    }
+  }
+
+  /** Change one device-saved phone/touch preference. */
+  setControl<K extends keyof ControlPrefs>(key: K, value: ControlPrefs[K], rerender = false): void {
+    this.controls = { ...this.controls, [key]: value };
+    saveControlPrefs(this.controls);
+    this.applyControls();
+    if (rerender) this.renderPanel();
   }
 
   // -------------------------------------------------------------------------
@@ -311,6 +348,22 @@ export class UI {
       } else if (t.matches('[data-slider="sens"]')) {
         this.game.onUiAction('sensitivity', (t as HTMLInputElement).value);
         const v = document.getElementById('sens-val'); if (v) v.textContent = `${(+t.value).toFixed(1)}×`;
+      } else if (t.matches('[data-slider="touchsens"], [data-slider="btnscale"], [data-slider="btngap"], [data-slider="btnopacity"]')) {
+        const sl = t.dataset.slider;
+        const val = Number((t as HTMLInputElement).value);
+        if (sl === 'touchsens') {
+          this.setControl('touchSens', val);
+          const o = document.getElementById('touchsens-val'); if (o) o.textContent = `${val.toFixed(1)}×`;
+        } else if (sl === 'btnscale') {
+          this.setControl('scale', val);
+          const o = document.getElementById('btnscale-val'); if (o) o.textContent = `${Math.round(val * 100)}%`;
+        } else if (sl === 'btngap') {
+          this.setControl('gap', val);
+          const o = document.getElementById('btngap-val'); if (o) o.textContent = `${Math.round(val)}px`;
+        } else {
+          this.setControl('opacity', val);
+          const o = document.getElementById('btnopacity-val'); if (o) o.textContent = `${Math.round(val * 100)}%`;
+        }
       } else if (t.matches('[data-slider="world"]')) {
         this.setWorldSlider((t as HTMLInputElement).dataset.key as WorldSettingKey, Number((t as HTMLInputElement).value));
       } else if (t.id === 'paldex-search') {
@@ -461,7 +514,7 @@ export class UI {
       case 'bag_slot':
         this.bagSel = arg || null;
         if (arg && g.state) g.markSeen(arg);
-        this.splitId = null; this.trashPending = null;
+        this.splitId = null; this.trashPending = null; this.salvagePending = null;
         this.audioClick(); this.renderPanel();
         if (arg) (document.querySelector('.bag-detail') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
         return;
@@ -492,6 +545,25 @@ export class UI {
         if (id) g.onUiAction('trash', `${id}|${qty}`);
         return;
       }
+      case 'salvage_ask': this.salvagePending = arg || null; this.splitId = null; this.trashPending = null; this.audioClick(); this.renderPanel(); return;
+      case 'salvage_cancel': this.salvagePending = null; this.audioClick(); this.renderPanel(); return;
+      case 'salvage_confirm': {
+        const id = this.salvagePending; this.salvagePending = null;
+        if (id) g.onUiAction('tool_salvage', id);
+        return;
+      }
+      case 'ctl': {
+        const k = arg as 'left' | 'lookEdge' | 'aimAssist' | 'targetLock' | 'vibrate' | 'invertX';
+        if (k in this.controls) { this.setControl(k, !this.controls[k], true); g.audio.click(); }
+        return;
+      }
+      case 'touch_intro_next': {
+        this.touchIntroStep++;
+        if (this.touchIntroStep >= 3) this.closeTouchIntro(); else this.renderTouchIntro();
+        g.audio.click();
+        return;
+      }
+      case 'touch_intro_skip': this.closeTouchIntro(); g.audio.click(); return;
       case 'log_clear': this.lootLog = []; this.renderPanel(); return;
       case 'pal_tab': this.palTab = arg as PalTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'build_cat': this.buildCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
@@ -577,7 +649,12 @@ export class UI {
       if (this.game.mode !== 'playing' || this.modalOpen) return;
       for (const t of Array.from(e.changedTouches)) {
         const el = t.target as HTMLElement | null;
-        if (el && el.closest('button, a, input, select, .panel-wrap, .joy-zone')) continue;
+        if (el && el.closest('button, a, input, select, .panel-wrap, .joy-zone, .touch-intro')) continue;
+        // Optional edge-only look area: right half by default, left half in left-handed mode.
+        if (this.controls.lookEdge) {
+          const onEdge = this.controls.left ? t.clientX <= window.innerWidth * 0.5 : t.clientX >= window.innerWidth * 0.5;
+          if (!onEdge) continue;
+        }
         if (this.lookId === null) { this.lookId = t.identifier; this.lookLX = t.clientX; this.lookLY = t.clientY; this.game.setTouchLook(true); }
       }
     }, { passive: true });
@@ -588,7 +665,11 @@ export class UI {
         if (t.identifier !== this.lookId) continue;
         const dx = t.clientX - this.lookLX, dy = t.clientY - this.lookLY;
         this.lookLX = t.clientX; this.lookLY = t.clientY;
-        if (dx || dy) { this.game.rotateCamera(dx * 1.3, dy * 1.15); if (e.cancelable) e.preventDefault(); }
+        if (dx || dy) {
+          const sens = this.controls.touchSens || 1;
+          this.game.rotateCamera(dx * 1.3 * sens, dy * 1.15 * sens, true);
+          if (e.cancelable) e.preventDefault();
+        }
       }
     }, { passive: false });
 
@@ -604,9 +685,10 @@ export class UI {
       e.preventDefault();
       this.game.audio.unlock();
       const action = btn.dataset.touch || '';
+      // Capture every touch button so a finger sliding off the button still sends its release.
+      try { btn.setPointerCapture(e.pointerId); } catch { /* keep button release as fallback */ }
       if (action === 'mine' || action === 'attack') {
         btn.classList.add('active');
-        try { btn.setPointerCapture(e.pointerId); } catch { /* keep button release as fallback */ }
         this.game.mobileAction(action);
       } else {
         this.game.mobileAction(action);
@@ -622,6 +704,7 @@ export class UI {
       const action = btn.dataset.touch || '';
       if (action === 'mine') { btn.classList.remove('active'); this.game.mobileAction('mine_end'); }
       else if (action === 'attack') { btn.classList.remove('active'); this.game.mobileAction('attack_end'); }
+      else if (action === 'jump') this.game.mobileAction('jump_end');
     };
     this.root.addEventListener('pointerup', release);
     this.root.addEventListener('pointercancel', (e) => {
@@ -630,6 +713,7 @@ export class UI {
       const action = btn.dataset.touch || '';
       if (action === 'mine') { btn.classList.remove('active'); this.game.mobileAction('mine_end'); }
       else if (action === 'attack') { btn.classList.remove('active'); this.game.mobileAction('attack_end'); }
+      else if (action === 'jump') this.game.mobileAction('jump_end');
     });
   }
 
@@ -682,10 +766,49 @@ export class UI {
     this.hudEl.classList.toggle('hidden', !show);
     if (show) {
       this.hotbarSig = ''; this.objSig = ''; this.timeSig = ''; this.raidSig = ''; this.eventSig = ''; this.bossSig = ''; this.placingSig = '';
+      this.touchUiSig = ''; this.quickSig = ''; this.tutorialSig = '';
       this.minimapT = 0;
       try { this.mapBase = this.game.world ? this.game.world.makeMapCanvas() : null; } catch { this.mapBase = null; }
       this.game.joy.x = 0; this.game.joy.y = 0;
+      if (this.touch) this.maybeShowTouchIntro();
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // First-run phone guide (move, look, MINE): shown once per device.
+  // -------------------------------------------------------------------------
+  private maybeShowTouchIntro(): void {
+    if (!this.touch || this.touchIntroShown) return;
+    let done = false;
+    try { done = localStorage.getItem('palbound_wildlands_touch_intro') === '1'; } catch { /* ignore */ }
+    if (done) return;
+    this.touchIntroShown = true;
+    this.touchIntroStep = 0;
+    this.renderTouchIntro();
+    document.getElementById('touch-intro')?.classList.remove('hidden');
+  }
+
+  private renderTouchIntro(): void {
+    const left = this.controls.left;
+    const padSide = left ? 'right' : 'left';
+    const lookSide = left ? 'left' : 'right';
+    const steps = [
+      { title: 'Move', text: `Drag the pad in the lower-${padSide} corner to walk. Use JUMP to hop and RUN to sprint.` },
+      { title: 'Look around', text: this.controls.lookEdge ? `Swipe the ${lookSide} half of the screen to turn the camera.` : `Swipe the screen away from the pad and buttons to turn the camera. You can limit look to one side in Settings.` },
+      { title: 'Mine and gather', text: 'Hold MINE near a tree or rock. It auto-aims at the nearest block you can mine. Hold HIT to strike enemies.' },
+    ];
+    const s = steps[Math.max(0, Math.min(2, this.touchIntroStep))];
+    const setT = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setT('touch-intro-step', `Phone controls ${this.touchIntroStep + 1}/3`);
+    setT('touch-intro-title', s.title);
+    setT('touch-intro-text', s.text);
+    setT('touch-intro-next', this.touchIntroStep >= 2 ? 'Got it' : 'Next');
+  }
+
+  closeTouchIntro(): void {
+    this.touchIntroShown = true;
+    document.getElementById('touch-intro')?.classList.add('hidden');
+    try { localStorage.setItem('palbound_wildlands_touch_intro', '1'); } catch { /* ignore */ }
   }
 
   hideMenu(): void {
@@ -696,7 +819,7 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string; humanId?: string; stallId?: string; structId?: string; speciesId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string; humanId?: string; stallId?: string; structId?: string; speciesId?: string; station?: string; cat?: string; focus?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings' && name !== 'world') return;
     if (name === 'world') this.worldFrom = this.panel && this.panel !== 'world' ? (this.panel === 'settings' ? 'settings' : 'pause') : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
@@ -735,9 +858,14 @@ export class UI {
         if (bases.length && (!hasFacility || !hasInc) && !opts.tab) { /* keep requested tab; requirements are shown there */ }
       }
     }
-    if (name === 'build') { this.buildSearch = ''; }
+    if (name === 'build') { this.buildSearch = ''; if (opts.cat && BUILD_CATEGORIES.includes(opts.cat)) this.buildCat = opts.cat; }
+    if (name === 'inventory') {
+      if (opts.station) this.craftStation = opts.station;
+      if (opts.focus) { this.invTab = 'craft'; this.bagSel = opts.focus; this.craftStation = opts.station || 'all'; this.focusSel = `[data-recipe="${opts.focus}"]`; }
+    }
+    if (name === 'help' && opts.focus) this.focusSel = opts.focus;
     // stop movement inputs so the explorer does not run while in a menu
-    g.input.primary = false; g.input.mine = false; g.input.attack = false; g.joy.x = 0; g.joy.y = 0; g.jumpQueued = false;
+    g.input.primary = false; g.input.mine = false; g.input.attack = false; g.joy.x = 0; g.joy.y = 0; g.jumpQueued = false; g.jumpBufferT = 0; g.keys.delete('TouchJump');
     this.lookId = null; this.game.setTouchLook(false);
     if (document.pointerLockElement) { try { document.exitPointerLock(); } catch { /* ignore */ } }
     document.body.classList.add('panel-open');
@@ -765,6 +893,8 @@ export class UI {
     }
   }
 
+  focusPanelTarget(selector: string): void { this.focusSel = selector; }
+
   private renderPanel(): void {
     if (!this.panel) return;
     const { title, sub, body } = renderPanelContent(this);
@@ -788,6 +918,16 @@ export class UI {
     }
     this.paldexScrollDetail = false;
     this.resetScroll = false;
+    if (this.focusSel) {
+      const sel = this.focusSel; this.focusSel = '';
+      window.setTimeout(() => {
+        const el = this.sheetEl.querySelector(sel) as HTMLElement | null;
+        if (!el) return;
+        el.classList.add('guide-focus');
+        try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* ignore */ }
+        window.setTimeout(() => el.classList.remove('guide-focus'), 3800);
+      }, 60);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -909,14 +1049,32 @@ export class UI {
     // ---- objective ----
     const total = OBJECTIVES.length;
     const stage = Math.min(st.objectiveStage, total - 1);
-    const objSig = `${st.objectiveStage}|${total}`;
+    const doneAllObj = st.objectiveStage >= total;
+    const objGo = doneAllObj ? undefined : OBJECTIVES[stage].go;
+    const objSig = `${st.objectiveStage}|${total}|${objGo?.label || ''}`;
     if (objSig !== this.objSig) {
       this.objSig = objSig;
-      const doneAll = st.objectiveStage >= total;
       const obj = OBJECTIVES[stage];
-      setT('hud-obj-tag', doneAll ? 'All objectives complete' : `Objective ${st.objectiveStage + 1}/${total}`);
-      setT('hud-obj-title', doneAll ? 'Wildlands Master' : obj.title);
-      setT('hud-obj-hint', doneAll ? 'Roam, build and collect to your heart\'s content. Upgrade every base to level 8.' : obj.hint);
+      setT('hud-obj-tag', doneAllObj ? 'All objectives complete' : `Objective ${st.objectiveStage + 1}/${total}`);
+      setT('hud-obj-title', doneAllObj ? 'Wildlands Master' : obj.title);
+      setT('hud-obj-hint', doneAllObj ? 'Roam, build and collect to your heart\'s content. Upgrade every base to level 8.' : obj.hint);
+      const goEl = document.getElementById('hud-obj-go');
+      if (goEl) { goEl.classList.toggle('hidden', !objGo); if (objGo) goEl.textContent = objGo.label; }
+    }
+
+    // ---- show advanced HUD buttons only when the player reaches them ----
+    const reveal = {
+      tech: st.objectiveStage >= 2 || st.bases.length > 0 || st.techPoints > 3,
+      paldex: st.stats.captures > 0 || st.objectiveStage >= 4,
+      crew: st.bases.length > 0 || st.humans.length > 0 || st.stats.trades > 0,
+      ride: st.pals.some(x => x.location === 'companion') || !!g.mount,
+    };
+    const qsig = `${+reveal.tech}${+reveal.paldex}${+reveal.crew}${+reveal.ride}`;
+    if (qsig !== this.quickSig) {
+      this.quickSig = qsig;
+      for (const k of ['tech', 'paldex', 'crew', 'ride'] as const) {
+        document.querySelectorAll<HTMLElement>(`[data-quick="${k}"]`).forEach(el => el.classList.toggle('hidden', !reveal[k]));
+      }
     }
 
     // ---- time, biome, weather ----
@@ -1034,6 +1192,25 @@ export class UI {
       }
     } else if (this.placingSig !== '') {
       this.placingSig = ''; this.placingBar.classList.add('hidden');
+    }
+
+    // ---- phone touch buttons: only show buttons that can do something now ----
+    const tc = g.touchUiState();
+    const tsig = `${+tc.showInteract}|${tc.interactLabel}|${+tc.showUse}|${tc.useLabel}|${+tc.showPlace}|${+tc.showBall}|${+tc.showRide}|${tc.rideLabel}|${+tc.showDown}`;
+    if (tsig !== this.touchUiSig) {
+      this.touchUiSig = tsig;
+      const setBtn = (id: string, show: boolean, label?: string) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('hidden', !show);
+        if (label && el.textContent !== label) el.textContent = label;
+      };
+      setBtn('tbtn-interact', tc.showInteract, tc.interactLabel);
+      setBtn('tbtn-use', tc.showUse, tc.useLabel);
+      setBtn('tbtn-place', tc.showPlace);
+      setBtn('tbtn-ball', tc.showBall);
+      setBtn('tbtn-mount', tc.showRide, tc.rideLabel);
+      setBtn('tbtn-descend', tc.showDown);
     }
 
     // ---- hotbar ----

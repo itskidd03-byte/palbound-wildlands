@@ -3,6 +3,7 @@ import {
   ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
   BASE_LEVELS, baseLevelDef, parseCost, itemName, countLogs, QUALITY_SETTINGS, type Recipe,
   BAG_TIERS, bagTierDef, bagSlotsFor, itemRarity, RARITY_COLORS, RARITY_NAMES, repairCostFor, isLogItem, RECIPE_MAP, type ItemDef,
+  TOOL_TIER_NAMES, nextToolId, prevToolId, toolUpgradeCost, toolSalvageItems,
 } from '../data';
 import {
   WORLD_SETTING_DEFS, WORLD_PRESETS, WORLD_PRESET_BY_KEY, TECH_LIST, TECH_DEFS, TECH_CATEGORIES, techUnlocked, structureTechLock, recipeTechLock,
@@ -130,25 +131,53 @@ function itemsTab(ui: UI): string {
   return armorRow + `<div class="item-grid">${cells}</div>`;
 }
 
+function toolStatLine(t: NonNullable<ItemDef['tool']>): string {
+  return `${t.kind.toUpperCase()} · DMG ${t.damage} · SPD ${t.speed.toFixed(1)} · DUR ${t.durability} · Tier ${t.tier} ${TOOL_TIER_NAMES[t.tier] || ''}`;
+}
+
 function recipeCard(ui: UI, r: Recipe, inv: Record<string, number>): string {
   const def = ITEMS[r.out.item];
   if (!def) return '';
+  const st = ui.game.state;
   const check = parseCost(r.cost, inv);
   const near = r.station === 'hand' || g_stationNear(ui, r.station);
-  const bpOk = !r.blueprint || ui.game.state.blueprints.includes(r.blueprint);
-  const lock = recipeTechLock(ui.game.state, r.id);
-  const can = check.ok && near && bpOk && !lock;
+  const bpOk = !r.blueprint || st.blueprints.includes(r.blueprint);
+  const lock = recipeTechLock(st, r.id);
+  const can = check.ok && near && bpOk && !lock && !(def.stack === 1 && (inv[r.out.item] || 0) >= 1);
   const crafting = ui.game.crafting?.recipeId === r.id;
   const stIcon = STATION_ICON[r.station] || ['hammer', '#e4c36f', '#fff2c4'];
-  const reason = lock ? `Technology locked: research ${lock.name} (TECH panel, T)` : !bpOk ? 'Blueprint needed (traveling merchant)' : !near ? `Needs a ${STATION_NAME[r.station]} nearby` : !check.ok ? 'Missing materials' : '';
+  const reason = lock ? `Technology locked: research ${lock.name} (TECH panel, T)` : !bpOk ? 'Blueprint needed (traveling merchant)' : !near ? `Needs a ${STATION_NAME[r.station]} nearby` : def.stack === 1 && (inv[r.out.item] || 0) >= 1 ? 'Already owned' : !check.ok ? 'Missing materials' : '';
+  // Complete tool sets: show current vs next stats, and an in-place upgrade when the previous tier is owned.
+  let compareHtml = '';
+  let upgradeBtn = '';
+  if (def.tool) {
+    const m = def.tool;
+    const prevId = prevToolId(r.out.item);
+    const prevOwned = !!(prevId && (inv[prevId] || 0) > 0 && (inv[r.out.item] || 0) <= 0);
+    const curId = prevOwned ? prevId : (st.hotbar.find(h => !!h && h !== r.out.item && ITEMS[h]?.tool?.kind === m.kind) || null);
+    const curDef = curId ? ITEMS[curId] : null;
+    if (curDef?.tool) {
+      const c = curDef.tool;
+      compareHtml = `<div class="recipe-compare"><b>Current ${esc(curDef.name)}</b> DMG ${c.damage} · SPD ${c.speed.toFixed(1)} · DUR ${c.durability} → <b>Next ${esc(def.name)}</b> DMG ${m.damage}${m.damage !== c.damage ? ` (${m.damage - c.damage >= 0 ? '+' : ''}${m.damage - c.damage})` : ''} · SPD ${m.speed.toFixed(1)} · DUR ${m.durability}</div>`;
+    } else compareHtml = `<div class="recipe-compare">Stats: ${esc(toolStatLine(m))}</div>`;
+    if (prevOwned && prevId) {
+      const ucost = toolUpgradeCost(prevId) || [];
+      const upNear = r.station === 'hand' || g_stationNear(ui, r.station);
+      const upOk = parseCost(ucost, inv).ok && upNear && bpOk && !lock;
+      const upWhy = lock ? `Research ${lock.name} first` : !bpOk ? 'Blueprint needed' : !upNear ? `Needs a ${STATION_NAME[r.station]} nearby` : !parseCost(ucost, inv).ok ? 'Missing materials' : 'Reuses your tool in place; saves 1 wood and 1 head material';
+      upgradeBtn = `<button class="btn tiny ${upOk ? 'gold' : 'ghost'}" data-action="tool_upgrade" data-arg="${prevId}" ${upOk ? '' : 'disabled'} title="${esc(upWhy)}">Upgrade ${esc(ITEMS[prevId]?.name || 'tool')} in place</button>`;
+    }
+  }
   return `<div class="recipe-card ${can ? '' : 'off'} ${crafting ? 'crafting' : ''}" data-recipe="${r.id}">
     <div class="recipe-ico">${icon(def.shape, def.c1, def.c2)}<span>×${r.out.count}</span></div>
     <div class="recipe-mid">
       <div class="recipe-name">${esc(def.name)} <span class="station-tag">${icon(stIcon[0], stIcon[1], stIcon[2], 'mini')}${esc(STATION_NAME[r.station] || r.station)}</span></div>
       <div class="recipe-desc">${esc(def.desc || '')}</div>
+      ${compareHtml}
       <div class="cost-row">${costChips(r.cost, inv, true)}</div>
+      ${upgradeBtn}
     </div>
-    <button class="btn small ${can ? 'primary' : 'ghost'}" data-action="craft" data-arg="${r.id}" ${can ? '' : 'disabled'} title="${esc(reason)}">${crafting ? 'Working…' : can ? 'Craft' : 'Locked'}</button>
+    <button class="btn small ${can ? 'primary' : 'ghost'}" data-action="craft" data-arg="${r.id}" ${can ? '' : 'disabled'} title="${esc(reason)}">${crafting ? 'Working…' : can ? 'Craft' : lock || !near ? 'Locked' : def.stack === 1 && (inv[r.out.item] || 0) >= 1 ? 'Owned' : 'Locked'}</button>
     <div class="recipe-reason">${can ? `+${r.xp} XP · ${r.time.toFixed(1)}s` : esc(reason)}</div>
   </div>`;
 }
@@ -734,6 +763,36 @@ function bagPanel(ui: UI): string {
       repairHtml = `<div class="bag-extra"><b>Repair</b><small>${damaged ? `${dur}/${def.tool.durability} durability` : 'Full durability ✓'} · ${nearOk ? 'Anvil/Workbench nearby ✓' : 'Stand near an Anvil or Workbench'}</small><div class="cost-row">${costChips(rcost, inv, true)}</div><button class="btn tiny ${damaged && nearOk && costOk ? 'gold' : 'ghost'}" data-action="repair" data-arg="${selId}" ${damaged && nearOk && costOk ? '' : 'disabled'}>Repair</button></div>`;
     }
 
+    // tool progression: next tier compare, upgrade in place, and salvage for half the materials
+    let toolExtra = '';
+    if (def.tool) {
+      const m = def.tool;
+      const nextId = nextToolId(selId);
+      const nextDef = nextId ? ITEMS[nextId] : null;
+      const nextCompare = nextDef?.tool
+        ? `<small class="bag-compare">Next ${esc(nextDef.name)}: ${esc(toolStatLine(nextDef.tool))} (DMG ${nextDef.tool.damage - m.damage >= 0 ? '+' : ''}${nextDef.tool.damage - m.damage}, DUR ${nextDef.tool.durability - m.durability >= 0 ? '+' : ''}${nextDef.tool.durability - m.durability})</small>`
+        : '<small class="bag-compare">Top tier for this tool kind.</small>';
+      let upBox = '';
+      if (nextId && nextDef?.tool) {
+        const r = RECIPES.find(x => x.out.item === nextId);
+        const ucost = toolUpgradeCost(selId) || [];
+        const lock = r ? recipeTechLock(st, r.id) : null;
+        const nearOk = !!r && (r.station === 'hand' || g_stationNear(ui, r.station));
+        const costOk = parseCost(ucost, inv).ok;
+        const owned = (inv[nextId] || 0) > 0;
+        const why = owned ? `You already own a ${nextDef.name}` : lock ? `Research ${lock.name} first` : !nearOk ? `Needs a ${STATION_NAME[r!.station]} nearby` : !costOk ? 'Missing materials' : 'Reuses this tool in place, keeps its hotbar slot and refills durability';
+        const ok = !owned && !lock && nearOk && costOk;
+        upBox = `<div class="bag-extra"><b>Upgrade to ${esc(nextDef.name)}</b><small>${esc(why)}</small><div class="cost-row">${costChips(ucost, inv, true)}</div><button class="btn tiny ${ok ? 'gold' : 'ghost'}" data-action="tool_upgrade" data-arg="${selId}" ${ok ? '' : 'disabled'}>Upgrade in place</button></div>`;
+      }
+      const refund = toolSalvageItems(selId);
+      const refundTxt = refund.map(c => `${c.count} ${esc(itemName(c.item))}`).join(', ');
+      const asking = ui.salvagePending === selId;
+      const salvageBox = `<div class="bag-extra danger"><b>Salvage tool</b><small>Break this tool into half of its recipe materials${refundTxt ? `: ${refundTxt}` : ''}.</small>${asking
+        ? `<div class="bag-split danger"><b>Salvage ${esc(def.name)}?</b><small class="muted">This destroys the tool. You get ${refundTxt}.</small><button class="btn tiny danger" data-action="salvage_confirm">Yes, salvage</button><button class="btn tiny ghost" data-action="salvage_cancel">Cancel</button></div>`
+        : `<button class="btn tiny danger" data-action="salvage_ask" data-arg="${selId}" ${refund.length ? '' : 'disabled'}>Salvage…</button>`}</div>`;
+      toolExtra = `<div class="tool-extra">${nextCompare}${upBox}${salvageBox}</div>`;
+    }
+
     // split / drop and trash confirm rows
     let splitHtml = '';
     if (ui.trashPending === selId) {
@@ -761,7 +820,7 @@ function bagPanel(ui: UI): string {
         ${chestBtn}
         <button class="btn tiny danger" data-action="trash_ask" data-arg="${selId}">Trash</button>
       </div>
-      ${repairHtml}${splitHtml}
+      ${repairHtml}${toolExtra}${splitHtml}
     </div>`;
   }
 
@@ -1080,6 +1139,24 @@ function pausePanel(ui: UI): string {
     <div class="note center">The game is paused while this menu is open. The world autosaves every 25 seconds to this browser.</div>`;
 }
 
+function phoneControlsSection(ui: UI): string {
+  const c = ui.controls;
+  const tog = (key: 'left' | 'lookEdge' | 'aimAssist' | 'targetLock' | 'vibrate' | 'invertX', on: boolean, onLabel = 'On', offLabel = 'Off') =>
+    `<button class="btn small ${on ? 'primary' : 'ghost'}" data-action="ctl" data-arg="${key}">${on ? onLabel : offLabel}</button>`;
+  return `<div class="set-section phone-set"><h4>Phone controls <small>Saved on this device · changes apply right away</small></h4>
+    <div class="set-row"><div><b>Left-handed layout</b><small>Move pad on the right, action buttons on the left</small></div>${tog('left', c.left, 'Left-handed', 'Right-handed')}</div>
+    <div class="set-row"><div><b>Button size</b><small>Scales the round action buttons</small></div><div class="slider-wrap"><input type="range" min="0.8" max="1.25" step="0.05" value="${c.scale}" data-slider="btnscale" /><span id="btnscale-val">${Math.round(c.scale * 100)}%</span></div></div>
+    <div class="set-row"><div><b>Button spacing</b><small>Gap between action buttons</small></div><div class="slider-wrap"><input type="range" min="0" max="10" step="1" value="${c.gap}" data-slider="btngap" /><span id="btngap-val">${Math.round(c.gap)}px</span></div></div>
+    <div class="set-row"><div><b>Button opacity</b><small>How solid the action buttons look</small></div><div class="slider-wrap"><input type="range" min="0.5" max="1" step="0.05" value="${c.opacity}" data-slider="btnopacity" /><span id="btnopacity-val">${Math.round(c.opacity * 100)}%</span></div></div>
+    <div class="set-row"><div><b>Touch look speed</b><small>Separate from the mouse look sensitivity slider</small></div><div class="slider-wrap"><input type="range" min="0.4" max="2" step="0.1" value="${c.touchSens}" data-slider="touchsens" /><span id="touchsens-val">${c.touchSens.toFixed(1)}×</span></div></div>
+    <div class="set-row"><div><b>Invert X</b><small>Flip horizontal look (mouse and touch)</small></div>${tog('invertX', c.invertX)}</div>
+    <div class="set-row"><div><b>Right-side look area</b><small>Only start look swipes on the right half; left half in left-handed layout</small></div>${tog('lookEdge', c.lookEdge)}</div>
+    <div class="set-row"><div><b>Aim help for HIT and BALL</b><small>On touch screens, snap to the nearest target near the crosshair</small></div>${tog('aimAssist', c.aimAssist)}</div>
+    <div class="set-row"><div><b>Target lock</b><small>Keep the camera on the aimed target for a short time after HIT or BALL. A look swipe cancels the lock.</small></div>${tog('targetLock', c.targetLock)}</div>
+    <div class="set-row"><div><b>Vibration</b><small>Short buzz on block breaks, hits and damage (when the device supports it)</small></div>${tog('vibrate', c.vibrate)}</div>
+  </div>`;
+}
+
 function settingsPanel(ui: UI): string {
   const s = ui.game.state?.settings || { quality: 'medium', sound: true, sensitivity: 1, invertY: false, deathBag: false };
   const qbtn = (['low', 'medium', 'high'] as const).map(q => `<button class="seg-btn ${s.quality === q ? 'on' : ''}" data-action="quality" data-arg="${q}">${q === 'low' ? 'Low · Phones' : q === 'medium' ? 'Medium' : 'High · PC'}</button>`).join('');
@@ -1089,6 +1166,7 @@ function settingsPanel(ui: UI): string {
       <div class="set-row"><div><b>Sound</b><small>Synthesized music, wind and effects</small></div><button class="btn small ${s.sound ? 'primary' : 'ghost'}" data-action="sound">${s.sound ? 'On' : 'Off'}</button></div>
       <div class="set-row"><div><b>Look sensitivity</b><small>Camera speed for mouse and touch</small></div><div class="slider-wrap"><input type="range" min="0.4" max="2.4" step="0.1" value="${s.sensitivity || 1}" data-slider="sens" /><span id="sens-val">${(+s.sensitivity || 1).toFixed(1)}×</span></div></div>
       <div class="set-row"><div><b>Invert Y</b><small>Flip vertical camera look</small></div><button class="btn small ${s.invertY ? 'primary' : 'ghost'}" data-action="invertY">${s.invertY ? 'On' : 'Off'}</button></div>
+      ${phoneControlsSection(ui)}
       <div class="set-row"><div><b>World Settings</b><small>Per-world survival sliders and presets: carry weight, hunger, thirst, stamina, egg hatching, durability, food spoilage, combat, creatures, resources and rewards.</small></div><button class="btn small cyan" data-panel="world">Open World Settings</button></div>
       <div class="set-row"><div><b>Death bag (hard mode)</b><small>When you die, half of each pack stack drops in a pink death bag at the spot where you fell. Walk back within about 10 minutes to recover it. Off by default: respawn keeps your whole pack.</small></div><button class="btn small ${s.deathBag ? 'danger' : 'ghost'}" data-action="deathbag">${s.deathBag ? 'On · hard mode' : 'Off'}</button></div>
     </div>
@@ -1097,7 +1175,21 @@ function settingsPanel(ui: UI): string {
 
 function helpPanel(_ui: UI): string {
   return `<div class="help-grid">
-    <section><h4>Desktop controls</h4><ul class="keys">
+    <section class="help-quick" id="help-quickstart"><h4>Quick Start</h4>
+      <ol class="steps">
+        <li><b>Gather:</b> hold MINE on a tree or rock. Craft a Workbench, then tools in PACK → Crafting.</li>
+        <li><b>Build a Palbox:</b> place it from BUILD. Deploy Pals to work there.</li>
+        <li><b>Catch Pals:</b> weaken a wild Pal, then press C or BALL to throw a sphere.</li>
+        <li><b>Upgrade tools:</b> when you own the next tier materials, open BAG and press Upgrade in place. Old tools can be salvaged for half their recipe materials.</li>
+        <li><b>Phone:</b> use the pad to move, swipe to look. MINE and HIT help by snapping to a target. Customize buttons in Settings → Phone controls.</li>
+      </ol></section>
+    <section class="help-phone"><h4>Phone in 3 steps</h4>
+      <ol class="steps">
+        <li><b>Move:</b> drag the pad in the lower corner.</li>
+        <li><b>Look:</b> swipe the screen away from the pad and buttons.</li>
+        <li><b>Act:</b> hold MINE to gather. The context button (E) changes with what is nearby, and unused buttons hide themselves.</li>
+      </ol></section>
+    <details class="help-sec"><summary>Desktop controls</summary><ul class="keys">
       <li><kbd>W A S D</kbd><span>Move</span></li><li><kbd>Mouse</kbd><span>Look (click world to capture mouse)</span></li>
       <li><kbd>Left click</kbd><span>Mine / chop / place blocks / attack</span></li><li><kbd>Right click</kbd><span>Use item / place / interact</span></li>
       <li><kbd>Space</kbd><span>Jump</span></li><li><kbd>Shift</kbd><span>Sprint</span></li>
@@ -1108,18 +1200,18 @@ function helpPanel(_ui: UI): string {
       <li><kbd>F</kbd><span>Ride / dismount your companion Pal (needs a compatible saddle). While flying: Space = climb, Q = descend / land, Shift = sprint flight</span></li>
       <li><kbd>T</kbd><span>Technology tree</span></li><li><kbd>E</kbd><span>Drink from water when no structure is nearby</span></li>
       <li><kbd>1 – 8 / Wheel</kbd><span>Select hotbar slot</span></li><li><kbd>Esc</kbd><span>Close menu / pause</span></li>
-    </ul></section>
-    <section><h4>Touch controls</h4><ul class="keys">
-      <li><kbd>Left pad</kbd><span>Move (touch anywhere in the left lower area)</span></li><li><kbd>Right swipe</kbd><span>Look around</span></li>
-      <li><kbd>MINE</kbd><span>Hold to mine the block at your crosshair. On touch, it snaps onto a nearby block you can mine.</span></li><li><kbd>HIT</kbd><span>Attack with tool or weapon</span></li>
-      <li><kbd>BALL</kbd><span>Throw a Pal Sphere at the targeted wild Pal</span></li><li><kbd>E</kbd><span>Interact with a nearby structure</span></li>
-      <li><kbd>USE</kbd><span>Eat / use selected item, or rotate while placing</span></li><li><kbd>PLACE</kbd><span>Place the selected block or ghost structure</span></li>
-      <li><kbd>JUMP / DODGE / RUN</kbd><span>Jump, dodge roll, toggle sprint</span></li>
-    </ul><p class="small">Portrait and landscape phones both work: rotate your device and the HUD rearranges to keep the buttons clear.</p></section>
-    <section><h4>How to survive and thrive</h4><ol class="steps">
-      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Craft planks and tools in PACK → Crafting. Wooden tools need only wood; stone tools need stone and wood; copper, iron, steel and crystal tools need their metal or crystal plus wood. Place a Workbench from BUILD. Tutorial hints are optional: turn them on or off on the title screen before New World, press Skip on the HUD card, or show, hide or restart them in the pause menu.</li>
-      <li><b>Bag and looting:</b> click <b>BAG</b> on the HUD to open your bag. It starts at 20 slots per page and upgrades to 30 and 40 slots with materials (Trail Bag → Woven Satchel → Expedition Pack); extra item kinds page over and nothing is ever lost. Search, filter (Gear, Food, Blocks, Materials, Other) and sort by Type, Name, Value or Custom. Click a slot to see rarity, what it is used in, a stat comparison with the same tool on your hotbar, and Repair for tools near an Anvil or Workbench. Drag slots to the hotbar, drag one slot onto another to reorder in Custom sort, or drag to the discard zone. Use Split / Drop to drop part of a stack as a loot bag, and Trash to discard with a confirm. When a stack is full, extra loot drops as a glowing loot bag instead of vanishing. Press E on a cache to open its loot window (Take or Take all that fits); leftovers stay in the cache. Ground loot bags collect automatically when you walk near them, or press E to open the bag. Build a <b>Storage Chest</b> (BUILD → Storage) to store stacks or all materials; press E to open it. NEW dots mark items you have not inspected yet, pickup colors show rarity (Common, Uncommon, Rare, Epic, Legendary), and Recent loot at the bottom of the bag keeps a short history. Food and spheres refill their hotbar slot from your bag when a stack runs out, and a broken tool swaps to the best spare of the same kind. Turn on <b>Death bag (hard mode)</b> in Settings to drop half of each stack in a pink recoverable death bag when you die.</li>
-      <li><b>Mine deeper:</b> stone opens copper, iron, silver, gold and platinum at depth. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
+    </ul></details>
+    <details class="help-sec"><summary>Touch controls</summary><ul class="keys">
+      <li><kbd>Move pad</kbd><span>Move. Left side by default; switch sides in Settings → Phone controls → Left-handed layout.</span></li><li><kbd>Swipe</kbd><span>Look around. Touch look speed, invert X and a right-side-only look area are in Settings → Phone controls.</span></li>
+      <li><kbd>MINE</kbd><span>Hold to mine. It snaps onto a nearby block you can mine.</span></li><li><kbd>HIT</kbd><span>Attack. With aim help on, it snaps to the nearest target and can hold a short target lock. Swipe to cancel the lock.</span></li>
+      <li><kbd>BALL</kbd><span>Throw a sphere. With aim help on, it turns to the best wild Pal in front and locks on.</span></li><li><kbd>E / context</kbd><span>One button that changes with what is near: LOOT, TALK, OPEN, SEARCH, MINES, CRAFT, ENTER, DRINK and more. It hides when nothing is near.</span></li>
+      <li><kbd>USE</kbd><span>Eat / use the selected item, or rotate while placing. Hidden when not useful.</span></li><li><kbd>PLACE</kbd><span>Place the selected block or ghost structure. Hidden when you cannot place.</span></li>
+      <li><kbd>JUMP · DODGE · RUN</kbd><span>Jump, dodge roll, toggle sprint.</span></li><li><kbd>DOWN · RIDE</kbd><span>Only appear while flying or when a rideable companion with a compatible saddle is ready.</span></li>
+    </ul><p class="small">Portrait and landscape phones both work: rotate your device and the HUD rearranges to keep the buttons clear. Button size, spacing, opacity, left-handed layout, touch look speed, invert X, look area, aim help, target lock and vibration are saved on this device.</p></details>
+    <details class="help-sec"><summary>How to survive and thrive</summary><ol class="steps">
+      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Craft planks and tools in PACK → Crafting. Tools come in complete sets of pickaxe, axe, shovel, sword and hammer across six tiers: Wooden, Stone, Copper, Iron, Steel and Crystal. Each tool tier unlocks new blocks and ores: stone opens copper; copper opens iron, silver and amethyst; iron opens gold, emerald, diamond and obsidian; steel opens platinum, ruby, sapphire and Ancient Crystal; crystal opens Starfall Ore (Star Shards) for the Starlight Sword. Place a Workbench from BUILD. Tutorial hints and first-time tips are optional: turn them on or off on the title screen before New World, press Skip on the HUD card, or show, hide or restart them in the pause menu.</li>
+      <li><b>Bag and looting:</b> click <b>BAG</b> on the HUD to open your bag. It starts at 20 slots per page and upgrades to 30 and 40 slots with materials (Trail Bag → Woven Satchel → Expedition Pack); extra item kinds page over and nothing is ever lost. Search, filter (Gear, Food, Blocks, Materials, Other) and sort by Type, Name, Value or Custom. Click a slot to see rarity, what it is used in, a stat comparison with the same tool on your hotbar, the next-tier stats, Repair near an Anvil or Workbench, Upgrade in place (costs the next recipe minus one wood and one head material, keeps the hotbar slot and refills durability) and Salvage for half of the recipe materials. Drag slots to the hotbar, drag one slot onto another to reorder in Custom sort, or drag to the discard zone. Use Split / Drop to drop part of a stack as a loot bag, and Trash to discard with a confirm. When a stack is full, extra loot drops as a glowing loot bag instead of vanishing. Press E on a cache to open its loot window (Take or Take all that fits); leftovers stay in the cache. Ground loot bags collect automatically when you walk near them, or press E to open the bag. Build a <b>Storage Chest</b> (BUILD → Storage) to store stacks or all materials; press E to open it. NEW dots mark items you have not inspected yet, pickup colors show rarity (Common, Uncommon, Rare, Epic, Legendary), and Recent loot at the bottom of the bag keeps a short history. Food and spheres refill their hotbar slot from your bag when a stack runs out, and a broken tool swaps to the best spare of the same kind. Turn on <b>Death bag (hard mode)</b> in Settings to drop half of each stack in a pink recoverable death bag when you die.</li>
+      <li><b>Mine deeper:</b> stone opens copper; copper opens iron, silver and amethyst; iron opens gold, emerald, diamond and obsidian; steel opens platinum, ruby, sapphire and Ancient Crystal; crystal opens Starfall Ore in the deepest layers. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
       <li><b>Catch Pals:</b> weaken a wild Pal, then throw a sphere. Fire Pals live in the desert and Cinderpeak, Ice Pals in the tundra, Water Pals on coasts, Electric Pals in highlands and jungle, Dark Pals in swamps.</li>
       <li><b>Paldex encyclopedia (X):</b> every base species has a permanent number from #0001 to #3600, and every new hybrid gets the next free number from #3601. A wild encounter reveals a species' entry, a catch adds to its capture count, and breeding a new hybrid registers its own numbered entry immediately with parents, generation, genes and a rendered portrait from its real 3D model. Catching ten of one species counts ten captures but still one species entry. Open the Paldex from the HUD, pause menu, Pack, Palbox, Breeding tab or with X; filter by caught, bred, hybrid, undiscovered, element, rarity, combat, working, mount or legendary, search by name or number, and tap any card for its full profile. Undiscovered species hide their name, portrait, description, habitat and elements. Open the Paldex in the old Codex tab, Breeding tab hybrid cards, or Pals → Paldex tab.</li>
       <li><b>Build a base:</b> place a Palbox. Deploy Pals to work there. Build a Logging Station, Mining Station, Farm Plot, Furnace, Sawmill, Generator and Warehouse. Workers walk to each station and produce goods into base storage.</li>
@@ -1145,15 +1237,15 @@ function helpPanel(_ui: UI): string {
       <li><b>Weekly siege and final boss:</b> every 7th night (days 7, 14, 21 and so on) at 20:00, bandits and the undead lay siege to your base. Survive for gold, a Monster Core, village reputation and a spot in your record. After you survive a siege (day 10 or later) the <b>Cinderpeak Colossus</b> can appear as an event; defeat or capture it for the Cinderpeak Crown. Finish the Codex goal (catch one Pal of each element) and claim 500 gold and a Monster Core in the Codex tab.</li>
       <li><b>Universal economy, jewelry and crew:</b> research the <b>Economy &amp; Industry</b> technologies (TECH, T). Build a Wood Workshop, Masonry Station, Concrete Mixer, Ore Crusher, Foundry, Metalworking Bench, Mint, Gemstone Polishing Bench and Jewelry Crafting Bench to turn every log, stone, ore and gem into processed goods, building pieces and five grades of jewelry. Sell anything to any merchant: specialists pay more for their focus goods, and prices react to supply and demand. Capture weakened humans with Recruit Nets (crafted at a Recruitment Station), assign them one of 21 jobs in the <b>Crew</b> panel (H), equip them, and trade with them directly by pressing E. Stock a Market Stall and assign a Base Merchant to earn gold while you explore; add a Trade Route Post to connect a discovered town for +20% stall sales and village reputation. Press E on a placed building piece or use BUILD → Manage / upgrade buildings to upgrade wood → stone → concrete → metal → advanced in place, or dismantle for a 75% refund.</li>
       <li><b>Share worlds:</b> in the pause menu, press <b>Seed code</b> or <b>Create save code</b>. Paste a <b>PALB-SEED-…</b> code into the New World seed box for the same map, or paste a <b>PALB-SAVE-1:…</b> code into the pause menu and press Import to load a friend's full save.</li>
-    </ol></section>
-    <section><h4>Credits &amp; links</h4>
+    </ol></details>
+    <details class="help-sec"><summary>Credits &amp; links</summary>
       <p class="small">PALBOUND: WILDLANDS is an original voxel survival sandbox. All 3D models, terrain textures, icons, sounds and music are generated by the game's own code. No third-party game assets are bundled.</p>
       <div class="link-row">
         <a class="btn small" href="https://github.com/itskidd03-byte/palbound-wildlands" target="_blank" rel="noopener">Source on GitHub ↗</a>
         <a class="btn small" href="./library.html" target="_blank" rel="noopener">Original Asset Library ↗</a>
       </div>
       <p class="small">Reference packs used for style research and listed in the asset library: EpicVoxel Low Poly Voxel Nature Pack, Mint Fantasy Creatures &amp; Monsters, Low Poly Cave Pack, Voxel Play 4, Stylized Low Poly Forest &amp; Village Pack, Facet Voxel Terrain Editor. Check each pack's license before importing any third-party asset.</p>
-    </section>
+    </details>
   </div>`;
 }
 
@@ -1184,8 +1276,8 @@ export function renderPanelContent(ui: UI): { title: string; sub: string; body: 
     case 'farm': return { title: 'Farm Plot', sub: 'Plant wheat and other crops, water them, harvest or let Pals tend them', body: farmPanel(ui) };
     case 'world': return { title: 'World Settings', sub: '0–100 survival sliders and presets, saved per world', body: worldPanel(ui) };
     case 'tech': return { title: 'Technology Tree', sub: 'Spend technology points and research materials to unlock facilities, gear and upgrades', body: techPanel(ui) };
-    case 'settings': return { title: 'Settings', sub: 'Graphics, sound and controls', body: settingsPanel(ui) };
-    case 'help': return { title: 'How to Play', sub: 'Controls, survival tips and credits', body: helpPanel(ui) };
+    case 'settings': return { title: 'Settings', sub: 'Graphics, sound, phone controls and accessibility', body: settingsPanel(ui) };
+    case 'help': return { title: 'How to Play', sub: 'Quick Start, controls, survival tips and credits', body: helpPanel(ui) };
     default: return { title: '', sub: '', body: '' };
   }
 }

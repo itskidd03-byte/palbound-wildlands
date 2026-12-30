@@ -178,7 +178,7 @@ export class World {
     if (ore === B.SILVER_ORE) return 'silver';
     if (ore === B.GOLD_ORE) return 'gold';
     if (ore === B.CRYSTAL || ore === B.AMETHYST_ORE) return 'crystal';
-    if (ore === B.PLATINUM_ORE || ore === B.DIAMOND_ORE || ore === B.EMERALD_ORE || ore === B.RUBY_ORE || ore === B.SAPPHIRE_ORE) return 'rare';
+    if (ore === B.PLATINUM_ORE || ore === B.DIAMOND_ORE || ore === B.EMERALD_ORE || ore === B.RUBY_ORE || ore === B.SAPPHIRE_ORE || ore === B.STAR_ORE) return 'rare';
     return null;
   }
 
@@ -564,8 +564,8 @@ export class World {
     if (depth < 64) return r < 0.36 ? B.COAL_ORE : r < 0.76 ? B.COPPER_ORE : B.IRON_ORE;
     if (depth < 104) return r < 0.16 ? B.COAL_ORE : r < 0.34 ? B.COPPER_ORE : r < 0.72 ? B.IRON_ORE : r < 0.9 ? B.SILVER_ORE : B.AMETHYST_ORE;
     if (depth < 146) return r < 0.08 ? B.COAL_ORE : r < 0.30 ? B.IRON_ORE : r < 0.54 ? B.SILVER_ORE : r < 0.72 ? B.GOLD_ORE : r < 0.85 ? B.AMETHYST_ORE : r < 0.93 ? B.EMERALD_ORE : r < 0.98 ? B.DIAMOND_ORE : B.CRYSTAL;
-    if (depth < 185) return r < 0.12 ? B.SILVER_ORE : r < 0.32 ? B.GOLD_ORE : r < 0.44 ? B.PLATINUM_ORE : r < 0.58 ? B.DIAMOND_ORE : r < 0.66 ? B.EMERALD_ORE : r < 0.76 ? B.RUBY_ORE : r < 0.86 ? B.SAPPHIRE_ORE : B.CRYSTAL;
-    return r < 0.08 ? B.GOLD_ORE : r < 0.30 ? B.PLATINUM_ORE : r < 0.46 ? B.DIAMOND_ORE : r < 0.62 ? B.RUBY_ORE : r < 0.76 ? B.SAPPHIRE_ORE : r < 0.88 ? B.EMERALD_ORE : B.CRYSTAL;
+    if (depth < 185) return r < 0.12 ? B.SILVER_ORE : r < 0.32 ? B.GOLD_ORE : r < 0.44 ? B.PLATINUM_ORE : r < 0.58 ? B.DIAMOND_ORE : r < 0.66 ? B.EMERALD_ORE : r < 0.76 ? B.RUBY_ORE : r < 0.86 ? B.SAPPHIRE_ORE : r < 0.92 ? B.CRYSTAL : B.STAR_ORE;
+    return r < 0.08 ? B.GOLD_ORE : r < 0.30 ? B.PLATINUM_ORE : r < 0.46 ? B.DIAMOND_ORE : r < 0.62 ? B.RUBY_ORE : r < 0.76 ? B.SAPPHIRE_ORE : r < 0.86 ? B.EMERALD_ORE : r < 0.90 ? B.CRYSTAL : B.STAR_ORE;
   }
 
   private generateChunk(ch: Chunk): void {
