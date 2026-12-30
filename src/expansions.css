@@ -1,0 +1,65 @@
+/* Follow-up gameplay expansion: tutorial card, village panel, trade extras, codex goal, share box */
+.tutorial { margin-top: 8px; padding: 9px 12px; border-radius: 12px; max-width: 360px; border-left: 3px solid #ffd34d; }
+.tutorial b { display: block; font-size: 0.92rem; color: #fff3c4; margin: 2px 0 1px; }
+.tutorial small { display: block; color: #c8d8e6; font-size: 0.76rem; line-height: 1.35; }
+.tut-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tut-skip { border: 0; background: rgba(255, 255, 255, 0.08); color: #b9c9d8; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
+.tut-skip:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+.village-hero { background: linear-gradient(135deg, rgba(34, 62, 86, 0.75), rgba(18, 34, 50, 0.75)); border: 1px solid rgba(120, 190, 235, 0.25); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
+.village-hero h3 { margin: 0 0 4px; font-size: 1.15rem; }
+.village-hero small { color: #b8cada; }
+.perk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.perk { border-radius: 11px; padding: 9px 11px; background: rgba(12, 24, 36, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); }
+.perk b { display: block; font-size: 0.86rem; margin-bottom: 2px; }
+.perk small { color: #a9bccd; font-size: 0.74rem; line-height: 1.35; }
+.perk.ok { border-color: rgba(99, 240, 166, 0.45); }
+.perk.ok b { color: #8ff2be; }
+.perk.miss { opacity: 0.78; }
+.quest-card { display: flex; align-items: center; gap: 12px; background: rgba(14, 28, 42, 0.72); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 13px; padding: 12px 14px; margin-bottom: 10px; }
+.quest-card.ready { border-color: rgba(255, 211, 77, 0.65); box-shadow: 0 0 0 1px rgba(255, 211, 77, 0.25) inset; }
+.quest-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.quest-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.quest-title .pill { flex: none; }
+.quest-mid b { font-size: 0.98rem; color: #fff3c4; }
+.quest-mid small { color: #bfd0de; font-size: 0.8rem; line-height: 1.35; }
+.quest-rewards { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.quest-card > .btn { flex: none; }
+.service-list { display: flex; flex-direction: column; gap: 8px; }
+.service-row { display: flex; align-items: center; gap: 12px; background: rgba(12, 24, 36, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 10px 13px; }
+.service-row > div { flex: 1; min-width: 0; }
+.service-row b { display: block; font-size: 0.9rem; }
+.service-row small { color: #a9bccd; font-size: 0.78rem; }
+
+.order-card { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg, rgba(64, 48, 18, 0.72), rgba(28, 22, 14, 0.72)); border: 1px solid rgba(255, 211, 77, 0.45); border-radius: 13px; padding: 10px 13px; margin-bottom: 10px; }
+.order-card.done { opacity: 0.7; border-color: rgba(99, 240, 166, 0.35); }
+.order-card .trade-mid { flex: 1; min-width: 0; }
+.order-card .trade-mid b { color: #ffe9a6; }
+.trade-rep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.trade-rep small { color: #a9bccd; font-size: 0.78rem; }
+.market-note { display: inline-block; background: rgba(98, 231, 255, 0.12); border: 1px solid rgba(98, 231, 255, 0.4); color: #9fe9ff; border-radius: 9px; padding: 5px 10px; font-size: 0.8rem; margin-bottom: 8px; }
+
+.codex-goal { display: flex; align-items: center; gap: 12px; background: linear-gradient(135deg, rgba(52, 40, 82, 0.72), rgba(20, 26, 44, 0.72)); border: 1px solid rgba(181, 140, 255, 0.42); border-radius: 13px; padding: 11px 14px; margin-bottom: 10px; }
+.codex-goal > div { flex: 1; min-width: 0; }
+.codex-goal b { display: block; color: #e3d4ff; margin-bottom: 2px; }
+.codex-goal small { display: block; color: #b9c4dc; font-size: 0.78rem; margin-bottom: 4px; }
+.codex-goal.done { border-color: rgba(99, 240, 166, 0.5); }
+.el.ok { opacity: 1; }
+.el.miss { opacity: 0.42; filter: saturate(0.4); }
+
+.trait.alpha { background: rgba(255, 196, 77, 0.18); color: #ffd97a; border: 1px solid rgba(255, 196, 77, 0.5); }
+.trait.move { background: rgba(181, 140, 255, 0.18); color: #d9c4ff; border: 1px solid rgba(181, 140, 255, 0.5); }
+.role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.role-row .muted { margin-right: 2px; }
+
+.share-box { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
+.share-row { display: flex; gap: 8px; align-items: center; }
+.share-row .search { flex: 1; min-width: 0; }
+.share-code { width: 100%; box-sizing: border-box; resize: vertical; background: rgba(8, 18, 28, 0.85); color: #cfe4f5; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; padding: 8px 10px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.72rem; line-height: 1.35; word-break: break-all; }
+.share-err { color: #ff9a9a; font-size: 0.8rem; }
+
+@media (max-width: 640px) {
+  .tutorial { max-width: none; }
+  .quest-card, .service-row, .order-card, .codex-goal { flex-wrap: wrap; }
+  .tutorial small { font-size: 0.72rem; }
+}

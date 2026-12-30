@@ -510,6 +510,41 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       a.spin.push(cart);
       break;
     }
+    case 'haul_track': {
+      // ore cart on rails: mine logistics that speeds up nearby mines
+      for (const dx of [-0.34, 0.34]) p(root, G.box, '#3c4048', dx, 0.09, 0, 0.09, 0.08, 2.2);
+      for (let i = 0; i < 5; i++) p(root, G.box, WOOD_D, 0, 0.05, -0.86 + i * 0.44, 1.05, 0.09, 0.16);
+      const hcart = grp(root, 0, 0.38, 0.05);
+      p(hcart, G.box, METAL_D, 0, 0, 0, 0.7, 0.42, 0.92);
+      p(hcart, G.box, METAL, 0, 0.22, 0, 0.78, 0.1, 1.0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(hcart, G.cyl, '#262a30', sx * 0.38, -0.2, sz * 0.32, 0.15, 0.07, 0.15, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 4; i++) p(hcart, G.icoLow, i % 2 ? '#ffd36a' : '#b4c0cc', -0.18 + (i % 2) * 0.36, 0.27 + (i > 1 ? 0.1 : 0), -0.2 + Math.floor(i / 2) * 0.36, 0.2, 0.18, 0.2, i, i * 0.6, 0);
+      const lamp = p(root, G.box, '#ffd36a', 0.95, 0.72, 0.9, 0.18, 0.24, 0.18, 0, 0, 0, 'glow');
+      a.glow.push(lamp);
+      a.spin.push(hcart);
+      break;
+    }
+    case 'expedition_portal': {
+      // rift gate: stone arch with a slowly turning crystal ring
+      p(root, G.box, STONE_D, 0, 0.18, 0, 3.0, 0.36, 1.4);
+      p(root, G.box, STONE, 0, 0.42, 0, 2.4, 0.18, 1.0);
+      for (const sx of [-1, 1]) {
+        p(root, G.box, STONE, sx * 1.12, 1.5, 0, 0.56, 2.3, 0.9);
+        p(root, G.box, METAL, sx * 1.12, 2.7, 0, 0.7, 0.2, 1.0);
+        p(root, G.ico, '#5fe3ff', sx * 1.12, 1.7, 0.5, 0.24, 0.3, 0.24, 0, 0, 0, 'glow');
+      }
+      p(root, G.box, STONE_D, 0, 2.78, 0, 2.9, 0.42, 1.0);
+      p(root, G.ico, '#b98cff', 0, 3.22, 0, 0.42, 0.42, 0.42, 0, 0, 0, 'glow');
+      const rift = grp(root, 0, 1.5, -0.1);
+      p(rift, G.box, '#1a1240', 0, 0, 0, 1.5, 2.0, 0.12);
+      p(rift, G.box, '#7a5cff', 0, 0, 0.07, 0.9, 1.7, 0.08, 0, 0, 0, 'glow');
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        p(rift, G.ico, i % 2 ? '#5fe3ff' : '#c58cff', Math.cos(ang) * 0.72, Math.sin(ang) * 0.85, 0.16, 0.2, 0.22, 0.14, i, i * 0.5, 0, 'glow');
+      }
+      a.spin.push(rift);
+      break;
+    }
     // MORE_STRUCTURES
     default: {
       p(root, G.box, WOOD, 0, 0.5, 0, 1.2, 1, 1.2);

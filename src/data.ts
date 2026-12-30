@@ -263,6 +263,12 @@ const armors: [string, string, number, number, string, string][] = [
 ];
 for (const [id, name, armor, dur, c1, c2] of armors) item(id, name, 'armor', c1, c2, 1, 'armor', { armor, desc: `Reduces incoming damage by ${armor}. Equip from your pack.` });
 
+// Follow-up expansion items: rare blueprints and the final boss trophy
+item('blueprint_smelting', 'Blueprint: Efficient Smelting', 'core', '#6fa8ff', '#ffe6a8', 1, 'misc', { desc: 'Sold by traveling merchants. Buy it to learn bulk Steel Ingot and Charcoal recipes.' });
+item('blueprint_alloy', 'Blueprint: Alloy Workshop', 'core', '#b98cff', '#ffe6a8', 1, 'misc', { desc: 'Sold by traveling merchants. Buy it to learn an Amethyst Pal Alloy recipe.' });
+item('blueprint_spheres', 'Blueprint: Sphere Workshop', 'core', '#5bd6ff', '#ffe6a8', 1, 'misc', { desc: 'Sold by traveling merchants. Buy it to learn bulk Improved and Advanced Sphere recipes.' });
+item('colossus_crown', 'Cinderpeak Crown', 'star', '#ffcf5c', '#ff8a3c', 1, 'misc', { desc: 'Trophy from the Cinderpeak Colossus. Proof that you mastered the Wildlands.' });
+
 export const ITEMS: Record<string, ItemDef> = {};
 for (const it of ITEMS_LIST) ITEMS[it.id] = it;
 export const ITEM_IDS = Object.keys(ITEMS);
@@ -278,10 +284,10 @@ export function itemShape(id: string): IconShape { return ITEMS[id]?.shape || 'c
 // Crafting recipes
 // ---------------------------------------------------------------------------
 export type StationType = 'hand' | 'workbench' | 'stone_cutter' | 'furnace' | 'smelter' | 'anvil' | 'sawmill' | 'cooking_station' | 'chemistry_station' | 'medicine_station' | 'pal_gear' | 'assembler';
-export interface Recipe { id: string; out: { item: string; count: number }; cost: Cost[]; station: StationType; cat: string; xp: number; time: number }
+export interface Recipe { id: string; out: { item: string; count: number }; cost: Cost[]; station: StationType; cat: string; xp: number; time: number; blueprint?: string }
 const RECIPES_LIST: Recipe[] = [];
-function recipe(id: string, out: string, count: number, cost: Cost[], station: StationType, cat: string, xp = 5, time = 0.7): void {
-  RECIPES_LIST.push({ id, out: { item: out, count }, cost, station, cat, xp, time });
+function recipe(id: string, out: string, count: number, cost: Cost[], station: StationType, cat: string, xp = 5, time = 0.7, blueprint?: string): void {
+  RECIPES_LIST.push({ id, out: { item: out, count }, cost, station, cat, xp, time, blueprint });
 }
 const W = (n: number): Cost => ({ item: 'anywood', count: n });
 
@@ -362,6 +368,12 @@ recipe('crystal_sword', 'crystal_sword', 1, [{ item: 'ancient_crystal', count: 5
 recipe('refine_dark', 'dark_shard', 2, [{ item: 'amethyst', count: 2 }, { item: 'dark_shard', count: 1 }], 'assembler', 'Elements', 10, 0.9);
 recipe('refine_ice', 'ice_shard', 2, [{ item: 'snow', count: 4 }, { item: 'ice_shard', count: 1 }], 'assembler', 'Elements', 8, 0.8);
 recipe('refine_flying', 'flying_shard', 2, [{ item: 'feather', count: 2 }, { item: 'flying_shard', count: 1 }], 'assembler', 'Elements', 6, 0.8);
+// Blueprint recipes: unlocked by buying rare blueprints from traveling merchant caravans
+recipe('steel_ingot_bulk', 'steel_ingot', 4, [{ item: 'iron_ingot', count: 6 }, { item: 'coal', count: 4 }], 'smelter', 'Smelting', 26, 1.4, 'blueprint_smelting');
+recipe('charcoal_bulk', 'charcoal', 4, [W(1)], 'furnace', 'Smelting', 6, 0.9, 'blueprint_smelting');
+recipe('pal_alloy_bulk', 'pal_alloy', 1, [{ item: 'steel_ingot', count: 2 }, { item: 'pal_essence', count: 1 }, { item: 'amethyst', count: 2 }], 'assembler', 'Smelting', 24, 1.5, 'blueprint_alloy');
+recipe('improved_sphere_bulk', 'improved_sphere', 2, [{ item: 'stone', count: 6 }, { item: 'pal_essence', count: 1 }, { item: 'grass_shard', count: 2 }], 'pal_gear', 'Pal Spheres', 18, 1.1, 'blueprint_spheres');
+recipe('advanced_sphere_bulk', 'advanced_sphere', 2, [{ item: 'iron_ingot', count: 3 }, { item: 'pal_essence', count: 2 }, { item: 'fire_shard', count: 2 }, { item: 'water_shard', count: 2 }], 'pal_gear', 'Pal Spheres', 30, 1.3, 'blueprint_spheres');
 export const RECIPES: Recipe[] = RECIPES_LIST;
 export const RECIPE_MAP: Record<string, Recipe> = Object.fromEntries(RECIPES.map(r => [r.id, r]));
 
@@ -417,6 +429,8 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('watchtower', 'Watchtower', 'Defense', [W(12), { item: 'planks', count: 8 }, { item: 'stone', count: 6 }], 'tower', '#a9794b', '#ffd36a', 'Raises base defense rating and lights the night.', {}),
   sdef('torch', 'Standing Torch', 'Decoration', [W(1), { item: 'fiber', count: 1 }], 'flame', '#8a5a32', '#ffb347', 'Lights dark caves and nights. Place freely outside bases.', {}),
   sdef('campfire', 'Campfire', 'Decoration', [W(3), { item: 'stone', count: 3 }], 'flame', '#8a5a32', '#ff7a3a', 'A warm light and a landmark for your camp.', {}),
+  sdef('haul_track', 'Haul Cart Track', 'Mining', [{ item: 'planks', count: 8 }, { item: 'iron_ingot', count: 4 }, { item: 'copper_ingot', count: 2 }], 'machine', '#8b9199', '#ffd36a', 'Place within 7 blocks of a resource mine inside your base. The cart carries ore away: each linked track adds +50 mine storage and +25% mine speed (up to 2 tracks per mine).', {}),
+  sdef('expedition_portal', 'Expedition Portal', 'Advanced', [{ item: 'stone_bricks', count: 12 }, { item: 'ancient_crystal', count: 4 }, { item: 'gold_ingot', count: 3 }, { item: 'iron_ingot', count: 6 }], 'crystal', '#9f8cff', '#5fe3ff', 'A rift portal inside your base. Interact to start a 3-room dungeon run from home: clear 3 waves for gold, gems and a rare Pal egg.', {}),
 ];
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
@@ -519,7 +533,7 @@ export const ELEMENT_NAMES: Record<Element, string> = {
 export const JOB_NAMES: Record<string, string> = {
   auto: 'Auto Assign', kindling: 'Kindling', watering: 'Watering', planting: 'Planting', generating: 'Generating',
   handiwork: 'Handiwork', lumbering: 'Lumbering', mining: 'Mining', medicine: 'Medicine', cooling: 'Cooling',
-  transporting: 'Transporting', farming: 'Farming',
+  transporting: 'Transporting', farming: 'Farming', guard: 'Guard',
 };
 
 export const DAY_LENGTH = 420; // real seconds per in-game day

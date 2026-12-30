@@ -29,6 +29,7 @@ const GOLD_VALUES: Record<string, number> = {
   basic_sphere: 26, improved_sphere: 68, advanced_sphere: 155, elite_sphere: 330, legendary_sphere: 680,
   bow: 42, crossbow: 135, wooden_hammer: 20, iron_hammer: 85,
   hide_armor: 85, iron_armor: 230, pal_alloy_armor: 540,
+  blueprint_smelting: 190, blueprint_alloy: 360, blueprint_spheres: 240, colossus_crown: 1200,
 };
 
 /** Base gold value of an item, by rarity, demand and usefulness. */
@@ -252,7 +253,7 @@ export function palTemperament(sp: { id: string; rarity: number; elements: Eleme
 // ---------------------------------------------------------------------------
 // Dynamic world events
 // ---------------------------------------------------------------------------
-export type WorldEventKind = 'merchant_caravan' | 'bandit_caravan' | 'village_attack' | 'village_help' | 'mine_raid' | 'pal_migration' | 'storm_rare_pal' | 'zombie_horde' | 'alpha_ore';
+export type WorldEventKind = 'merchant_caravan' | 'bandit_caravan' | 'village_attack' | 'village_help' | 'mine_raid' | 'pal_migration' | 'storm_rare_pal' | 'zombie_horde' | 'alpha_ore' | 'camp_revenge' | 'cinder_colossus';
 export interface EventDef {
   title: string; desc: string; color: string; duration: number; rewardGold: number; rewardXp: number; hostile: boolean;
 }
@@ -266,5 +267,7 @@ export const EVENT_DEFS: Record<WorldEventKind, EventDef> = {
   storm_rare_pal: { title: 'Rare Pal in the Storm', desc: 'A rare powerful Pal appeared in the strange weather. Track it down!', color: '#9f8cff', duration: 170, rewardGold: 0, rewardXp: 60, hostile: true },
   zombie_horde: { title: 'Zombie Horde Approaching', desc: 'A horde is closing in on a settlement. Defeat it for gold.', color: '#b7d97a', duration: 170, rewardGold: 65, rewardXp: 50, hostile: true },
   alpha_ore: { title: 'Alpha Guards a Rich Deposit', desc: 'An Alpha Pal is defending a rich ore deposit. Defeat or capture it for a reward.', color: '#ffb347', duration: 200, rewardGold: 110, rewardXp: 70, hostile: true },
+  camp_revenge: { title: 'Bandits Seek Revenge', desc: 'Survivors from the camps you cleared are marching on your base! Defend the Palbox.', color: '#ff7a5c', duration: 190, rewardGold: 100, rewardXp: 70, hostile: true },
+  cinder_colossus: { title: 'The Cinderpeak Colossus', desc: 'A colossal Alpha Pal has awakened in the volcanic wastes. Defeat it to earn the Cinderpeak Crown.', color: '#ff8a3c', duration: 320, rewardGold: 400, rewardXp: 500, hostile: true },
 };
-export const EVENT_KINDS: WorldEventKind[] = ['merchant_caravan', 'bandit_caravan', 'village_attack', 'village_help', 'mine_raid', 'pal_migration', 'storm_rare_pal', 'zombie_horde', 'alpha_ore'];
+export const EVENT_KINDS: WorldEventKind[] = ['merchant_caravan', 'bandit_caravan', 'village_attack', 'village_help', 'mine_raid', 'pal_migration', 'storm_rare_pal', 'zombie_horde', 'alpha_ore', 'camp_revenge', 'cinder_colossus'];

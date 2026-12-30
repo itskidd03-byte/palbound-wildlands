@@ -4,6 +4,8 @@ import { icon } from './icons';
 import { renderPanelContent, esc } from './panels';
 import { clamp } from '../core/rng';
 import { hasSave } from '../save';
+import { tutorialView, siegeView, dungeonView, expansionPois } from '../expansions-runtime';
+import { seasonOf, seasonDayOf } from '../expansions';
 import type { Quality, IconShape } from '../types';
 
 export interface BossInfo { name: string; level: number; hp: number; maxHp: number; kind: string }
@@ -26,6 +28,9 @@ export class UI {
   activeBaseId: string | undefined;
   activeTraderId: string | undefined;
   activeMineId: string | undefined;
+  activeVillageId: string | undefined;
+  shareCode = '';
+  shareError = '';
   codexFilter: CodexFilter = 'all';
   codexSel: string | null = null;
   settingsFrom = 'menu';
@@ -52,6 +57,7 @@ export class UI {
   private eventSig = '';
   private bossSig = '';
   private placingSig = '';
+  private tutorialSig = '';
   private pickupCount = 0;
   private lastLoadingText = '';
 
@@ -91,6 +97,11 @@ export class UI {
             <span class="obj-tag" id="hud-obj-tag">Objective 1/18</span>
             <b id="hud-obj-title"></b>
             <small id="hud-obj-hint"></small>
+          </div>
+          <div class="tutorial panel-glass hidden" id="hud-tutorial">
+            <div class="tut-top"><span class="obj-tag" id="hud-tut-step">Tutorial 1/9</span><button class="tut-skip" data-action="tutorial_skip" title="Hide tutorial hints">Skip</button></div>
+            <b id="hud-tut-title"></b>
+            <small id="hud-tut-hint"></small>
           </div>
         </div>
 
@@ -163,7 +174,7 @@ export class UI {
           <div class="menu-actions">
             <button id="btn-continue" class="btn primary big hidden" data-action="continue">▶ Continue Adventure</button>
             <div class="new-row">
-              <input id="seed-input" type="text" maxlength="24" placeholder="World seed (optional)" autocomplete="off" spellcheck="false" />
+              <input id="seed-input" type="text" maxlength="48" placeholder="World seed or PALB-SEED-… code" autocomplete="off" spellcheck="false" />
               <button class="btn primary big" data-action="start_new">New World</button>
               <button class="btn icon-btn" data-action="random_seed" title="Random seed" aria-label="Random seed">⟳</button>
             </div>
@@ -443,10 +454,11 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings') return;
     if (name === 'trade') this.activeTraderId = opts.traderId;
+    if (name === 'village') this.activeVillageId = opts.poiId;
     if (name === 'mine') this.activeMineId = opts.mineId;
     if (name === 'pals' || name === 'trade' || name === 'mine') this.activeBaseId = opts.baseId ?? this.activeBaseId;
     if (name === 'settings') {
@@ -617,13 +629,16 @@ export class UI {
     const bio = g.world.columnBiome(px, pz);
     const depth = Math.max(0, Math.round(g.world.surfaceHeight(px, pz) - p.y));
     const biomeName = g.underground ? 'Underground Caverns' : bio.name;
-    const weatherName = g.weatherKind === 'clear' ? '' : g.weatherKind === 'rain' ? '🌧 Rain' : g.weatherKind === 'snow' ? '❄ Snow' : '🌋 Ashfall';
-    const timeSig = `${g.dayNumber}|${timeStr}|${biomeName}|${weatherName}|${depth > 3 ? depth : 0}`;
+    const weatherName = g.weatherKind === 'clear' ? '' : g.weatherKind === 'rain' ? '🌧 Rain · fire −15%, crops +25%' : g.weatherKind === 'snow' ? '❄ Snow' : '🌋 Ashfall';
+    const season = seasonOf(st.worldTime);
+    const sDay = seasonDayOf(st.worldTime);
+    const timeSig = `${g.dayNumber}|${timeStr}|${biomeName}|${weatherName}|${depth > 3 ? depth : 0}|${season.key}|${sDay}`;
     if (timeSig !== this.timeSig) {
       this.timeSig = timeSig;
-      setT('hud-time', `Day ${g.dayNumber} · ${timeStr}${g.isNight ? ' · Night' : ''}`);
+      setT('hud-time', `Day ${g.dayNumber} · ${timeStr} · ${season.name} ${sDay}/3${g.isNight ? ' · Night' : ''}`);
       setT('hud-biome', biomeName);
       setT('hud-weather', weatherName);
+      const tt = document.getElementById('hud-time'); if (tt) tt.title = `${season.name}: ${season.desc}`;
       setT('hud-depth', depth > 3 ? `Depth ${depth}m` : '');
       setT('map-coords', `${px}, ${pz} · Y ${Math.round(p.y)}`);
     }
@@ -631,10 +646,19 @@ export class UI {
     // ---- raid banner ----
     const raid = st.raid;
     let raidText = '', raidCls = '';
+    const sie = siegeView(g);
+    const dun = dungeonView(g);
     if (raid.active) {
       const left = g.zombies.filter(z => z.raid).length;
       const base = st.bases[0];
       raidText = `RAID · ${left + Math.max(0, g.raidToSpawn - g.raidSpawned)} raiders left · Defend ${base ? base.name : 'your base'}!`;
+      raidCls = 'active';
+    } else if (sie.active) {
+      const sb = st.bases.find(b => b.id === g.siege?.baseId) || st.bases[0];
+      raidText = `SIEGE · ${sie.left} attackers left · Defend ${sb ? sb.name : 'your base'}! Bandits and undead attack every 7th night.`;
+      raidCls = 'active';
+    } else if (dun) {
+      raidText = `DUNGEON · ${dun.name} · Wave ${dun.wave}/${dun.totalWaves} · ${dun.left} enemies · ${dun.secs}s`;
       raidCls = 'active';
     } else if (raid.warned && raid.day === g.dayNumber) {
       raidText = `Raid scouts sighted · Zombies attack at 20:00 (now ${timeStr}). Prepare defenses!`;
@@ -655,6 +679,22 @@ export class UI {
       this.eventSig = evText;
       const el = document.getElementById('hud-event');
       if (el) { el.textContent = evText; el.classList.toggle('hidden', !evText); }
+    }
+
+    // ---- tutorial card ----
+    const tv = tutorialView(g);
+    const tSig = tv.show ? `${tv.step}|${tv.total}` : 'off';
+    if (tSig !== this.tutorialSig) {
+      this.tutorialSig = tSig;
+      const tel = document.getElementById('hud-tutorial');
+      if (tel) {
+        tel.classList.toggle('hidden', !tv.show);
+        if (tv.show) {
+          setT('hud-tut-step', `Tutorial ${tv.step + 1}/${tv.total}`);
+          setT('hud-tut-title', tv.title);
+          setT('hud-tut-hint', tv.hint);
+        }
+      }
     }
 
     // ---- boss bar ----
@@ -779,8 +819,26 @@ export class UI {
         ctx.fillStyle = '#b58cff'; ctx.beginPath(); ctx.arc(mx, mz, 1.7, 0, Math.PI * 2); ctx.fill();
       }
     }
+    // live event, siege and dungeon markers + edge arrow toward the nearest active marker
+    const marks = expansionPois(g);
+    for (const mk of marks) {
+      const ex = (mk.x / WORLD_SIZE) * S, ez = (mk.z / WORLD_SIZE) * S;
+      ctx.fillStyle = mk.color; ctx.strokeStyle = '#1a1208'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(ex, ez - 4.2); ctx.lineTo(ex + 4.2, ez); ctx.lineTo(ex, ez + 4.2); ctx.lineTo(ex - 4.2, ez); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     // player arrow + view cone
     const px = (p.x / WORLD_SIZE) * S, pz = (p.z / WORLD_SIZE) * S;
+    const mk0 = marks[0];
+    if (mk0) {
+      const dxe = mk0.x - p.x, dze = mk0.z - p.z, dist = Math.hypot(dxe, dze);
+      if (dist > 22) {
+        const ax = px + (dxe / dist) * (S / 2 - 11), az = pz + (dze / dist) * (S / 2 - 11);
+        ctx.save(); ctx.translate(ax, az); ctx.rotate(Math.atan2(dze, dxe));
+        ctx.fillStyle = mk0.color; ctx.strokeStyle = '#0b1a26'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(7.5, 0); ctx.lineTo(-4.5, 4.8); ctx.lineTo(-4.5, -4.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
     const dirX = -Math.sin(p.camYaw), dirZ = -Math.cos(p.camYaw);
     const ang = Math.atan2(dirX, -dirZ);
     ctx.save();

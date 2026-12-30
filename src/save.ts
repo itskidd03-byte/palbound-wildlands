@@ -30,6 +30,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
       woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0,
       deepest: 0, blocksPlaced: 0, zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0,
       trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0, minesBuilt: 0, villagesFound: 0,
+      questsDone: 0, ordersDone: 0, dungeonsCleared: 0, siegesSurvived: 0,
     },
     visitedBiomes: [],
     raid: { lastDay: 0, active: false, day: 0, warned: false, endsAt: 0 },
@@ -40,7 +41,53 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     clearedCamps: [],
     campStrength: {},
     visitedVillages: [],
+    reputation: {},
+    quests: [],
+    orders: {},
+    market: null,
+    blueprints: [],
+    hiredGuards: {},
+    campClearedAt: {},
+    campCycles: {},
+    villagePlots: {},
+    dungeonClears: {},
+    codexGoal: false,
+    finalBossDefeated: false,
+    lastSiegeWeek: 0,
+    defenseBest: 0,
+    tutorialStep: 0,
+    tutorialOff: false,
+    companionCmd: 'follow',
   };
+}
+
+/** Fills in missing fields so old saves keep all progress and load cleanly. */
+export function normalizeState(s: GameState): GameState {
+  s.settings = { ...(s.settings || {}), quality: s.settings?.quality ?? 'medium', sound: s.settings?.sound ?? true, sensitivity: s.settings?.sensitivity ?? 1 };
+  s.raid = { ...(s.raid || {}), lastDay: s.raid?.lastDay ?? 0, active: s.raid?.active ?? false, day: s.raid?.day ?? 0, warned: s.raid?.warned ?? false, endsAt: s.raid?.endsAt ?? 0 };
+  s.codex ||= {}; s.pals ||= []; s.bases ||= []; s.structures ||= []; s.placed ||= []; s.explored ||= [];
+  s.craftingUnlocks ||= []; s.bossKills ||= []; s.visitedBiomes ||= [];
+  // living-world expansion migrations (older saves keep all existing progress)
+  s.gold = typeof s.gold === 'number' && Number.isFinite(s.gold) ? s.gold : 0;
+  s.traders ||= {}; s.clearedCamps ||= []; s.campStrength ||= {}; s.visitedVillages ||= [];
+  const defStats = {
+    woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0, deepest: 0, blocksPlaced: 0,
+    zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0, trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0,
+    minesBuilt: 0, villagesFound: 0, questsDone: 0, ordersDone: 0, dungeonsCleared: 0, siegesSurvived: 0,
+  };
+  s.stats = { ...defStats, ...(s.stats || {}) };
+  // follow-up expansion migrations
+  s.reputation ||= {}; s.quests ||= []; s.orders ||= {}; s.market ??= null;
+  s.blueprints ||= []; s.hiredGuards ||= {}; s.campClearedAt ||= {}; s.campCycles ||= {}; s.villagePlots ||= {};
+  s.dungeonClears ||= {}; s.codexGoal = !!s.codexGoal; s.finalBossDefeated = !!s.finalBossDefeated;
+  s.lastSiegeWeek = typeof s.lastSiegeWeek === 'number' ? s.lastSiegeWeek : 0;
+  s.defenseBest = typeof s.defenseBest === 'number' ? s.defenseBest : 0;
+  s.tutorialStep = typeof s.tutorialStep === 'number' ? s.tutorialStep : 0;
+  s.tutorialOff = !!s.tutorialOff;
+  s.companionCmd = s.companionCmd === 'stay' || s.companionCmd === 'attack' ? s.companionCmd : 'follow';
+  // drop stale market shifts
+  if (s.market && s.worldTime >= s.market.until) s.market = null;
+  return s;
 }
 
 export function hasSave(): boolean {
@@ -62,16 +109,39 @@ export function loadState(): GameState | null {
     if (!raw) return null;
     const s = JSON.parse(raw) as GameState;
     if (!s || typeof s.seed !== 'number' || !s.player || !s.inv) return null;
-    s.settings = { ...(s.settings || {}), quality: s.settings?.quality ?? 'medium', sound: s.settings?.sound ?? true, sensitivity: s.settings?.sensitivity ?? 1 };
-    s.raid = { ...(s.raid || {}), lastDay: s.raid?.lastDay ?? 0, active: s.raid?.active ?? false, day: s.raid?.day ?? 0, warned: s.raid?.warned ?? false, endsAt: s.raid?.endsAt ?? 0 };
-    s.codex ||= {}; s.pals ||= []; s.bases ||= []; s.structures ||= []; s.placed ||= []; s.explored ||= [];
-    s.craftingUnlocks ||= []; s.bossKills ||= []; s.visitedBiomes ||= [];
-    // living-world expansion migrations (older saves keep all existing progress)
-    s.gold = typeof s.gold === 'number' && Number.isFinite(s.gold) ? s.gold : 0;
-    s.traders ||= {}; s.clearedCamps ||= []; s.campStrength ||= {}; s.visitedVillages ||= [];
-    const defStats = { woodGathered: 0, stoneMined: 0, crafted: 0, captures: 0, hatches: 0, bossesKilled: 0, deepest: 0, blocksPlaced: 0, zombiesKilled: 0, raidsSurvived: 0, scannedRuins: 0, trades: 0, goldEarned: 0, banditsKilled: 0, eventsDone: 0, minesBuilt: 0, villagesFound: 0 };
-    s.stats = { ...defStats, ...(s.stats || {}) };
-    return s;
+    return normalizeState(s);
+  } catch {
+    return null;
+  }
+}
+
+/** Shareable world codes: a short seed code, or the whole save as a base64 text code. */
+export function encodeSeedCode(seed: number): string { return `PALB-SEED-${seed}`; }
+export function decodeSeedCode(text: string): number | null {
+  const m = /^PALB-SEED-(\d+)$/i.exec(text.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+}
+export function encodeSaveCode(state: GameState): string {
+  const copy: GameState = { ...state, modifications: state.modifications || [], placed: state.placed || [] };
+  const bytes = new TextEncoder().encode(JSON.stringify(copy));
+  let bin = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode(...bytes.subarray(i, i + CH));
+  return `PALB-SAVE-1:${btoa(bin)}`;
+}
+export function decodeSaveCode(code: string): GameState | null {
+  try {
+    const trimmed = code.trim();
+    const prefix = 'PALB-SAVE-1:';
+    if (!trimmed.startsWith(prefix)) return null;
+    const bin = atob(trimmed.slice(prefix.length));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const s = JSON.parse(new TextDecoder().decode(bytes)) as GameState;
+    if (!s || typeof s.seed !== 'number' || !s.player || !s.inv) return null;
+    return normalizeState(s);
   } catch {
     return null;
   }

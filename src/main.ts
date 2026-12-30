@@ -1,4 +1,5 @@
 import './style.css';
+import './expansions.css';
 import { Game } from './game';
 
 const game = new Game();

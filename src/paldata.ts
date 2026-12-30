@@ -120,10 +120,12 @@ export const PAL_TRAITS: { id: string; name: string; desc: string; atk?: number;
   { id: 'lucky', name: 'Lucky', desc: '+10% all stats', atk: 0.1, hp: 0.1, work: 0.1, def: 0.1 },
   { id: 'elemental', name: 'Elemental Surge', desc: '+18% attack with two elements', atk: 0.18 },
   { id: 'gentle', name: 'Gentle', desc: '+10% work speed, +5% health', work: 0.1, hp: 0.05 },
+  { id: 'miner', name: 'Deep Miner', desc: '+25% output when working at a resource mine' },
+  { id: 'sentry', name: 'Sentry', desc: '+25% damage when fighting for your base' },
 ];
 export const TRAIT_BY_ID = Object.fromEntries(PAL_TRAITS.map(t => [t.id, t]));
 
-export function palStats(p: { speciesId: string; level: number; traits: string[]; elements?: Element[] }, name?: string): { hp: number; atk: number; def: number; spd: number; work: number } {
+export function palStats(p: { speciesId: string; level: number; traits: string[]; elements?: Element[]; alpha?: boolean; eggMove?: string }, name?: string): { hp: number; atk: number; def: number; spd: number; work: number } {
   const sp = PAL_BY_ID[p.speciesId];
   const l = Math.max(1, p.level);
   const mult = 1 + (l - 1) * 0.09;
@@ -138,6 +140,11 @@ export function palStats(p: { speciesId: string; level: number; traits: string[]
     if (tid === 'elemental' && (p.elements || sp.elements).length < 2) continue;
     hp *= 1 + (t.hp || 0); atk *= 1 + (t.atk || 0); def *= 1 + (t.def || 0); spd *= 1 + (t.spd || 0); work *= 1 + (t.work || 0);
   }
+  // follow-up: Alpha status (+12% core stats) and inherited egg moves
+  if (p.alpha) { hp *= 1.12; atk *= 1.12; def *= 1.12; }
+  const EGG_STAT: Record<string, [number, number, number, number]> = { flame_burst: [1, 1.25, 1, 1], stone_skin: [1, 1, 1.2, 1], wind_step: [1, 1, 1, 1.15], verdant_aura: [1.18, 1, 1, 1] };
+  const em = p.eggMove ? EGG_STAT[p.eggMove] : undefined;
+  if (em) { hp *= em[0]; atk *= em[1]; def *= em[2]; spd *= em[3]; }
   return { hp: Math.round(hp), atk: Math.round(atk * 10) / 10, def: Math.round(def * 10) / 10, spd: Math.round(spd * 100) / 100, work: Math.round(work * 100) / 100 };
 }
 

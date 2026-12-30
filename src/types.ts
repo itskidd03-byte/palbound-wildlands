@@ -27,6 +27,11 @@ export interface PalInstance {
   location: 'box' | 'base' | 'companion';
   baseId?: string;
   job: string;
+  // follow-up expansion: work skill, egg moves and Alpha status
+  workLv?: number;
+  workXp?: number;
+  eggMove?: string;
+  alpha?: boolean;
 }
 export interface EggData {
   id: string;
@@ -36,6 +41,7 @@ export interface EggData {
   level: number;
   readyAt: number;
   parentNames: string[];
+  eggMove?: string;
 }
 export interface BaseData {
   id: string;
@@ -94,6 +100,10 @@ export interface Stats {
   eventsDone: number;
   minesBuilt: number;
   villagesFound: number;
+  questsDone: number;
+  ordersDone: number;
+  dungeonsCleared: number;
+  siegesSurvived: number;
 }
 export interface TraderState {
   kind: string;
@@ -102,6 +112,15 @@ export interface TraderState {
   refreshAt: number;
 }
 export interface RaidState { lastDay: number; active: boolean; day: number; warned: boolean; endsAt: number }
+export interface QuestState {
+  id: string; poiId: string; kind: 'gather' | 'clear_camp' | 'lost_pal'; title: string; desc: string; giver: string;
+  item?: string; count?: number; progress: number; targetPoi?: string; targetUid?: string; targetSpecies?: string;
+  rewardGold: number; rewardXp: number; rewardRep: number; rewardItem?: { item: string; count: number }; rewardEgg?: string;
+  acceptedAt: number; status: 'offered' | 'active';
+}
+export interface TraderOrder { item: string; count: number; gold: number; xp: number; rep: number; cycle: number; done: boolean }
+export interface MarketShift { until: number; sellMul: number; buyMul: number; label: string }
+export interface HiredGuard { name: string; untilDay: number }
 export interface GameState {
   version: number;
   seed: number;
@@ -133,4 +152,22 @@ export interface GameState {
   clearedCamps: string[];
   campStrength: Record<string, number>;
   visitedVillages: string[];
+  // follow-up expansion
+  reputation: Record<string, number>;
+  quests: QuestState[];
+  orders: Record<string, TraderOrder>;
+  market: MarketShift | null;
+  blueprints: string[];
+  hiredGuards: Record<string, HiredGuard>;
+  campClearedAt: Record<string, number>;
+  campCycles: Record<string, number>;
+  villagePlots: Record<string, string>;
+  dungeonClears: Record<string, number>;
+  codexGoal: boolean;
+  finalBossDefeated: boolean;
+  lastSiegeWeek: number;
+  defenseBest: number;
+  tutorialStep: number;
+  tutorialOff: boolean;
+  companionCmd: 'follow' | 'stay' | 'attack';
 }

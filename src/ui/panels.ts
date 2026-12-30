@@ -8,6 +8,9 @@ import {
 } from '../paldata';
 import { icon, palIcon } from './icons';
 import { TRADER_DEFS, traderAccepts, itemValue, mineWorkerCap, type TraderKind } from '../social';
+import { EGG_MOVES, eggMoveName, palWorkLv, palWorkMult, workXpNeed, repBuyMul, repSellMul, repInfo, marketOf, seasonOf, seasonDayOf, REP_MAX } from '../expansions';
+import { encodeSeedCode } from '../save';
+import { villageReport, codexElementStatus, ROLE_LABEL, orderOf, traderPoiId, repOf } from '../expansions-runtime';
 import type { PalInstance, StructureData, IconShape, Cost } from '../types';
 
 export const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -110,10 +113,11 @@ function recipeCard(ui: UI, r: Recipe, inv: Record<string, number>): string {
   if (!def) return '';
   const check = parseCost(r.cost, inv);
   const near = r.station === 'hand' || g_stationNear(ui, r.station);
-  const can = check.ok && near;
+  const bpOk = !r.blueprint || ui.game.state.blueprints.includes(r.blueprint);
+  const can = check.ok && near && bpOk;
   const crafting = ui.game.crafting?.recipeId === r.id;
   const stIcon = STATION_ICON[r.station] || ['hammer', '#e4c36f', '#fff2c4'];
-  const reason = !near ? `Needs a ${STATION_NAME[r.station]} nearby` : !check.ok ? 'Missing materials' : '';
+  const reason = !bpOk ? 'Blueprint needed (traveling merchant)' : !near ? `Needs a ${STATION_NAME[r.station]} nearby` : !check.ok ? 'Missing materials' : '';
   return `<div class="recipe-card ${can ? '' : 'off'} ${crafting ? 'crafting' : ''}" data-recipe="${r.id}">
     <div class="recipe-ico">${icon(def.shape, def.c1, def.c2)}<span>×${r.out.count}</span></div>
     <div class="recipe-mid">
@@ -139,7 +143,8 @@ function craftTab(ui: UI): string {
   const g = ui.game, inv = g.state.inv;
   const stations = STATIONS;
   const filter = ui.craftStation;
-  const list = RECIPES.filter(r => filter === 'all' || r.station === filter);
+  const ownedBp = g.state.blueprints;
+  const list = RECIPES.filter(r => (filter === 'all' || r.station === filter) && (!r.blueprint || ownedBp.includes(r.blueprint)));
   const cats: string[] = [];
   for (const r of list) if (!cats.includes(r.cat)) cats.push(r.cat);
   const c = g.crafting;
@@ -199,7 +204,7 @@ function buildPanel(ui: UI): string {
 function palCard(ui: UI, pal: PalInstance): string {
   const g = ui.game, sp = PAL_BY_ID[pal.speciesId];
   if (!sp) return '';
-  const st = palStats({ speciesId: sp.id, level: pal.level, traits: pal.traits || [], elements: pal.elements }, pal.name);
+  const st = palStats({ speciesId: sp.id, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove }, pal.name);
   const maxHp = Math.max(pal.maxHp || st.hp, 1);
   const hpPct = (pal.hp / maxHp) * 100;
   const bases = g.state.bases;
@@ -207,7 +212,19 @@ function palCard(ui: UI, pal: PalInstance): string {
   const locLabel = pal.location === 'box' ? 'Palbox' : pal.location === 'companion' ? 'Companion' : `Working · ${esc(baseName)}`;
   const locCls = pal.location === 'box' ? '' : pal.location === 'companion' ? 'cyan' : 'green';
   const traits = (pal.traits || []).map(t => { const tr = TRAIT_BY_ID[t]; return `<span class="trait" title="${esc(tr?.desc || '')}">${esc(tr?.name || t)}</span>`; }).join('');
+  const mods = `${pal.alpha ? '<span class="trait alpha" title="Alpha Pal: +12% stats, bonus work and capture value">★ Alpha +12%</span>' : ''}${pal.eggMove && EGG_MOVES[pal.eggMove] ? `<span class="trait move" title="Egg move: ${esc(EGG_MOVES[pal.eggMove].desc)}">${esc(EGG_MOVES[pal.eggMove].name)}</span>` : ''}`;
   const jobs = ['auto', ...sp.works].map(j => `<option value="${j}" ${pal.job === j ? 'selected' : ''}>${esc(JOB_NAMES[j] || j)}</option>`).join('');
+  const mob = g.palMobs.get(pal.uid);
+  const curRole = (mob?.quickRole || 'auto') as string;
+  const wLv = palWorkLv(pal);
+  const wPct = wLv >= 5 ? 100 : ((pal.workXp || 0) / workXpNeed(wLv)) * 100;
+  const roleRow = pal.location === 'base'
+    ? `<div class="role-row"><span class="muted small">Quick role</span>${['mine', 'farm', 'haul', 'guard', 'auto'].map(r => `<button class="btn tiny ${curRole === r ? 'on' : ''}" data-action="pal_role" data-arg="${pal.uid}|${r}">${esc(ROLE_LABEL[r])}</button>`).join('')}</div>`
+    : '';
+  const cmd = g.state.companionCmd || 'follow';
+  const cmdRow = pal.location === 'companion'
+    ? `<div class="role-row"><span class="muted small">Command</span>${([['follow', 'Follow'], ['stay', 'Stay'], ['attack', 'Hunt'], ['return', 'Return']] as [string, string][]).map(([k, l]) => `<button class="btn tiny ${k !== 'return' && cmd === k ? 'on' : ''}" data-action="pal_cmd" data-arg="${k}">${l}</button>`).join('')}</div>`
+    : '';
   const workBtns = bases.length
     ? bases.map(b => `<button class="btn tiny ${pal.location === 'base' && pal.baseId === b.id ? 'on' : ''}" data-action="deploy_base" data-arg="${pal.uid}|${b.id}">${pal.location === 'base' && pal.baseId === b.id ? 'Working here' : 'Work at ' + esc(b.name)}</button>`).join('')
     : '<span class="muted small">Build a Palbox to assign base work</span>';
@@ -226,10 +243,12 @@ function palCard(ui: UI, pal: PalInstance): string {
       <div class="bar-row"><span>HP</span>${bar(hpPct, hpPct < 30 ? 'red' : 'green')}<em>${Math.ceil(pal.hp)}/${maxHp}</em></div>
       <div class="bar-row"><span>Morale</span>${bar(pal.morale, 'gold')}<em>${Math.round(pal.morale)}%</em></div>
       <div class="bar-row"><span>Hunger</span>${bar(pal.hunger, 'orange')}<em>${Math.round(pal.hunger)}%</em></div>
+      <div class="bar-row"><span>Work Lv</span>${bar(wPct, 'cyan')}<em>Lv.${wLv} · ×${palWorkMult(pal).toFixed(2)}${wLv < 5 ? '' : ' max'}</em></div>
     </div>
     <div class="pal-stats"><span>ATK <b>${st.atk}</b></span><span>DEF <b>${st.def}</b></span><span>SPD <b>${st.spd}</b></span><span>WORK <b>${st.work}</b></span></div>
     <div class="pal-jobs" title="Base work abilities">${sp.works.map(j => `<span class="trait job">${esc(JOB_NAMES[j] || j)}</span>`).join('')}</div>
-    ${traits ? `<div class="pal-jobs">${traits}</div>` : ''}
+    ${traits || mods ? `<div class="pal-jobs">${traits}${mods}</div>` : ''}
+    ${roleRow}${cmdRow}
     <div class="pal-actions">
       <button class="btn tiny cyan" data-action="deploy_companion" data-arg="${pal.uid}" ${pal.location === 'companion' ? 'disabled' : ''}>${pal.location === 'companion' ? 'With you' : 'Companion'}</button>
       ${workBtns}
@@ -283,6 +302,8 @@ function baseTab(ui: UI): string {
   let defense = 0;
   for (const s of structs) { if (s.type === 'turret') defense += 14; else if (s.type === 'spike_trap') defense += 6; else if (s.type === 'watchtower') defense += 10; else if (s.type === 'palbox') defense += 6; }
   defense += workers.length * 2;
+  defense += mobs.filter(m => m.quickRole === 'guard').length * 6;
+  defense += Object.values(state.hiredGuards).filter(hg => g.dayNumber < hg.untilDay).length * 8;
   const avgMorale = workers.length ? Math.round(workers.reduce((a, p) => a + p.morale, 0) / workers.length) : 0;
   const tabs = bases.map(b => `<button class="chip ${b.id === base!.id ? 'on' : ''}" data-action="base_select" data-arg="${b.id}">${esc(b.name)} <small>Lv.${b.level}</small></button>`).join('');
   const upgrade = nextDef ? (() => {
@@ -317,11 +338,13 @@ function baseTab(ui: UI): string {
     const mob = g.palMobs.get(p.uid);
     const hpPct = (p.hp / Math.max(1, p.maxHp)) * 100;
     const stateTxt = !mob ? 'Stored' : mob.state === 'work' ? 'Working' : mob.state === 'walk' ? 'Walking to job' : mob.state === 'combat' ? 'In combat!' : 'Waiting';
-    return `<div class="worker-row"><span class="pal-ico small">${palGlyph(sp)}</span><div><b>${esc(g.palDisplayName(p))}</b><small>Lv.${p.level} · ${stateTxt} · Job: ${esc(JOB_NAMES[p.job] || p.job)}</small><div class="bar-row"><span>HP</span>${bar(hpPct, hpPct < 30 ? 'red' : 'green')}<em>${Math.ceil(p.hp)}/${p.maxHp}</em></div></div><button class="btn tiny" data-action="box_pal" data-arg="${p.uid}">Recall</button></div>`;
+    const role = mob?.quickRole ? ` · Role: ${esc(ROLE_LABEL[mob.quickRole] || mob.quickRole)}` : '';
+    const wk = ` · Work Lv.${palWorkLv(p)}`;
+    return `<div class="worker-row"><span class="pal-ico small">${palGlyph(sp)}</span><div><b>${esc(g.palDisplayName(p))}${p.alpha ? ' ★' : ''}</b><small>Lv.${p.level} · ${stateTxt}${wk} · Job: ${esc(JOB_NAMES[p.job] || p.job)}${role}${p.eggMove ? ' · ' + esc(eggMoveName(p.eggMove)) : ''}</small><div class="bar-row"><span>HP</span>${bar(hpPct, hpPct < 30 ? 'red' : 'green')}<em>${Math.ceil(p.hp)}/${p.maxHp}</em></div></div><button class="btn tiny" data-action="box_pal" data-arg="${p.uid}">Recall</button></div>`;
   }).join('')}</div>` : `<div class="empty small">No Pals assigned to ${esc(base.name)}. Open the <b>Palbox</b> tab and press <b>Work at ${esc(base.name)}</b> on a captured Pal. Slots: ${def.slots}.</div>`;
   const eggsHtml = base.eggs.length ? `<div class="egg-list">${base.eggs.map(e => {
     const sp = PAL_BY_ID[e.speciesId]; const left = Math.max(0, e.readyAt - state.worldTime); const ready = left <= 0;
-    return `<div class="egg-row"><span class="egg-ico">${icon('egg', sp ? palPalette(sp).main : '#e7c59a', palPalette(sp || PAL_SPECIES[0]).accent)}</span><div><b>${sp ? esc(sp.name) : 'Mystery Pal'} Egg · Lv.${e.level}</b><small>${esc(e.parentNames.join(' + '))} · ${e.traits.map(t => esc(TRAIT_BY_ID[t]?.name || t)).join(', ') || 'No traits'}</small></div><button class="btn tiny ${ready ? 'primary' : 'ghost'}" data-action="hatch" data-arg="${base.id}|${e.id}" ${ready ? '' : 'disabled'}>${ready ? 'Hatch' : `Warming ${Math.ceil(left)}s`}</button></div>`;
+    return `<div class="egg-row"><span class="egg-ico">${icon('egg', sp ? palPalette(sp).main : '#e7c59a', palPalette(sp || PAL_SPECIES[0]).accent)}</span><div><b>${sp ? esc(sp.name) : 'Mystery Pal'} Egg · Lv.${e.level}</b>        <small>${esc(e.parentNames.join(' + '))} · ${e.traits.map(t => esc(TRAIT_BY_ID[t]?.name || t)).join(', ') || 'No traits'}${e.eggMove ? ` · Egg move: ${esc(eggMoveName(e.eggMove))}` : ''}</small></div><button class="btn tiny ${ready ? 'primary' : 'ghost'}" data-action="hatch" data-arg="${base.id}|${e.id}" ${ready ? '' : 'disabled'}>${ready ? 'Hatch' : `Warming ${Math.ceil(left)}s`}</button></div>`;
   }).join('')}</div>` : '';
   return `<div class="filter-row wrap">${tabs}</div>
     <div class="base-hero">
@@ -365,7 +388,7 @@ function breedTab(ui: UI): string {
     </div>` : `<div class="empty small">You need at least two Pals stored in the Palbox (not deployed) to breed. Captured Pals go to the Palbox automatically.</div>`;
   const eggs = base.eggs.length ? `<div class="egg-list">${base.eggs.map(e => {
     const sp = PAL_BY_ID[e.speciesId]; const left = Math.max(0, e.readyAt - state.worldTime); const ready = left <= 0;
-    return `<div class="egg-row"><span class="egg-ico">${icon('egg', sp ? palPalette(sp).main : '#e7c59a', '#f5a4c4')}</span><div><b>${sp ? esc(sp.name) : 'Mystery'} Egg · Lv.${e.level}</b><small>${esc(e.parentNames.join(' + '))} · ${e.traits.map(t => esc(TRAIT_BY_ID[t]?.name || t)).join(', ') || 'No traits yet'}${sp ? ` · ${e.elements.map(x => esc(ELEMENT_NAMES[x] || x)).join('/')}` : ''}</small></div><button class="btn tiny ${ready ? 'primary' : 'ghost'}" data-action="hatch" data-arg="${base.id}|${e.id}" ${ready ? '' : 'disabled'}>${ready ? 'Hatch' : `Warming ${Math.ceil(left)}s`}</button></div>`;
+    return `<div class="egg-row"><span class="egg-ico">${icon('egg', sp ? palPalette(sp).main : '#e7c59a', '#f5a4c4')}</span><div><b>${sp ? esc(sp.name) : 'Mystery'} Egg · Lv.${e.level}</b>      <small>${esc(e.parentNames.join(' + '))} · ${e.traits.map(t => esc(TRAIT_BY_ID[t]?.name || t)).join(', ') || 'No traits yet'}${e.eggMove ? ` · Egg move: ${esc(eggMoveName(e.eggMove))}` : ''}${sp ? ` · ${e.elements.map(x => esc(ELEMENT_NAMES[x] || x)).join('/')}` : ''}</small></div><button class="btn tiny ${ready ? 'primary' : 'ghost'}" data-action="hatch" data-arg="${base.id}|${e.id}" ${ready ? '' : 'disabled'}>${ready ? 'Hatch' : `Warming ${Math.ceil(left)}s`}</button></div>`;
   }).join('')}</div>` : `<div class="empty small">No eggs in the incubator. The egg appears here and warms for 30 seconds.</div>`;
   void selA; void selB;
   return `<div class="filter-row wrap">${tabs}</div>
@@ -425,7 +448,15 @@ function codexTab(ui: UI): string {
     </button>`;
   }).join('');
   const chips = [['all', 'All'], ['caught', 'Caught'], ['seen', 'Seen'], ['unknown', 'Undiscovered']].map(([k, label]) => `<button class="chip ${filter === k ? 'on' : ''}" data-action="codex_filter" data-arg="${k}">${label}</button>`).join('');
-  return `<div class="stat-strip"><span><b>${counts.seen}/180</b> Seen</span><span><b>${counts.caught}/180</b> Caught</span><span><b>${Object.values(codex).reduce((a, c) => a + (c.caught || 0), 0)}</b> Total captures</span></div>
+  const st = ui.game.state;
+  const elStatus = codexElementStatus(ui.game);
+  const elAll = elStatus.every(e => e.ok);
+  const goalHtml = `<div class="codex-goal ${st.codexGoal ? 'done' : ''}">
+      <div><b>Codex Goal: catch one Pal of every element</b><small>${st.codexGoal ? 'Reward claimed. Every element is in your Codex.' : 'Reward: 500 gold + 1 Monster Core + 200 XP (claimed once)'}</small>
+        <div class="el-row">${elStatus.map(e => `<span class="el ${e.ok ? 'ok' : 'miss'}" style="--el:${ELEMENT_COLORS[e.el as keyof typeof ELEMENT_COLORS]}">${e.ok ? '✓ ' : ''}${esc(ELEMENT_NAMES[e.el as keyof typeof ELEMENT_NAMES] || e.el)}</span>`).join('')}</div></div>
+      <button class="btn small ${st.codexGoal ? 'ghost' : elAll ? 'primary' : 'ghost'}" data-action="codex_claim" ${st.codexGoal || !elAll ? 'disabled' : ''}>${st.codexGoal ? 'Claimed ✓' : elAll ? 'Claim Reward' : 'Catch all elements'}</button>
+    </div>`;
+  return `${goalHtml}<div class="stat-strip"><span><b>${counts.seen}/180</b> Seen</span><span><b>${counts.caught}/180</b> Caught</span><span><b>${Object.values(codex).reduce((a, c) => a + (c.caught || 0), 0)}</b> Total captures</span></div>
     <div class="filter-row wrap">${chips}</div>
     ${detail}
     <div class="codex-grid">${cells || '<div class="empty">No species match this filter.</div>'}</div>`;
@@ -459,9 +490,14 @@ function tradePanel(ui: UI): string {
   const def = TRADER_DEFS[kind] || TRADER_DEFS.general;
   const npc = g.npcs.find(n => n.traderId === id);
   const left = Math.max(0, Math.ceil(t.refreshAt - st.worldTime));
-  const stockRows = def.stock.map(([item]) => {
+  const o = orderOf(g, id);
+  const poiId = traderPoiId(id);
+  const rInfo = poiId ? repInfo(repOf(g, poiId)) : null;
+  const market = marketOf(st);
+  const stockIds = Object.keys(t.stock).filter(k => ITEMS[k]);
+  const stockRows = stockIds.map((item) => {
     const qty = t.stock[item] || 0;
-    const price = g.tradePriceBuy(kind, item);
+    const price = g.tradePriceBuy(kind, item, id);
     const d = ITEMS[item]; if (!d) return '';
     const can = qty > 0 && st.gold >= price;
     return `<div class="trade-row ${qty > 0 ? '' : 'off'}">
@@ -477,7 +513,7 @@ function tradePanel(ui: UI): string {
   const sellRows = sellIds.map(item => {
     const d = ITEMS[item]; if (!d) return '';
     const have = st.inv[item] || 0;
-    const price = g.tradePriceSell(kind, item);
+    const price = g.tradePriceSell(kind, item, id);
     const can = t.gold >= price;
     return `<div class="trade-row">
       <span class="trade-ico">${icon(d.shape, d.c1, d.c2)}</span>
@@ -487,12 +523,21 @@ function tradePanel(ui: UI): string {
       <button class="btn tiny ${can ? 'primary' : 'ghost'}" data-action="trade_sell" data-arg="${esc(id)}|${item}|all" ${can ? '' : 'disabled'}>Sell all</button>
     </div>`;
   }).join('');
+  const orderHtml = o ? `<div class="order-card ${o.done ? 'done' : ''}">
+      <span class="trade-ico">${ITEMS[o.item] ? icon(ITEMS[o.item].shape, ITEMS[o.item].c1, ITEMS[o.item].c2) : icon('cube', '#9aa5b1', '#d5dde5')}</span>
+      <div class="trade-mid"><b>Special order: ${o.count} × ${esc(itemName(o.item))}</b><small>Bonus: ${o.gold} gold, ${o.xp} XP${poiId ? `, +${o.rep} village reputation` : ''} · refreshes with trader stock (${left}s)</small><span class="muted small">You have ${st.inv[o.item] || 0} / ${o.count}</span></div>
+      <button class="btn tiny ${!o.done && (st.inv[o.item] || 0) >= o.count ? 'gold' : 'ghost'}" data-action="deliver_order" data-arg="${esc(id)}" ${o.done || (st.inv[o.item] || 0) < o.count ? 'disabled' : ''}>${o.done ? 'Delivered ✓' : 'Deliver'}</button>
+    </div>` : '';
+  const repLine = rInfo ? `<div class="trade-rep"><span class="pill" style="color:${rInfo.color}">Village rank: ${esc(rInfo.name)} · ${repOf(g, poiId!)} rep</span><small>Your prices in this village: buy ×${repBuyMul(rInfo.tier).toFixed(2)} · sell ×${repSellMul(rInfo.tier).toFixed(2)}${rInfo.next !== null ? ` · next rank at ${rInfo.next} rep` : ' · max rank'}${rInfo.tier >= 2 ? ' · extra stock unlocked' : ''}</small></div>` : '';
+  const marketLine = market ? `<div class="market-note">Market shift · ${esc(market.label)} · ${Math.max(0, Math.ceil(market.until - st.worldTime))}s left</div>` : '';
   return `${goldBanner(ui)}
     <div class="trade-head">
       <div><b>${esc(npc?.name || def.title)}</b> <span class="pill">${esc(def.title)}</span><small>${esc(def.blurb)}</small></div>
-      <div class="trade-purse"><span>Trader gold</span><b>${t.gold}</b><span>Restock in ${left}s</span></div>
+      <div class="trade-purse" title="Stock, trader gold and the special order refresh in ${left} seconds"><span>Trader gold</span><b>${t.gold}</b><span>Restock in ${left}s</span></div>
     </div>
-    <h4 class="sec-title">Buy from ${esc(def.title)} <small>Prices rise with rarity. Stock and trader gold refresh over time.</small></h4>
+    ${repLine}${marketLine}
+    ${orderHtml}
+    <h4 class="sec-title">Buy from ${esc(def.title)} <small>Prices rise with rarity. Village rank lowers buy prices, market shifts change them for a limited time, and blueprints are learned when bought.</small></h4>
     <div class="trade-list">${stockRows || '<div class="empty small">No stock.</div>'}</div>
     <h4 class="sec-title">Sell to ${esc(def.title)} <small>Only goods this merchant buys are listed. Bulk sales are limited by the trader's gold.</small></h4>
     <div class="trade-list">${sellRows || '<div class="empty small">You have nothing this trader wants. Gather logs, ores, creature materials or crafted goods and come back.</div>'}</div>`;
@@ -520,10 +565,12 @@ function minePanel(ui: UI): string {
         <div><span>Storage</span><b>${rep.stored} / ${rep.storageCap}</b></div>
         <div><span>Assigned Pals / required</span><b>${rep.assigned} / ${rep.workerCap} worker slots</b></div>
         <div><span>Resource delivery status</span><b>${esc(rep.delivery)}</b></div>
+        <div><span>Haul tracks / warehouse haulers</span><b>${rep.tracks}/2 tracks · ${rep.haulers} haulers · ×${rep.trackBonus.toFixed(2)} speed</b></div>
+        <div><span>Season ore output</span><b>${esc(rep.seasonName)} ×${rep.seasonOre}</b></div>
       </div>
     </div>
     ${canUp ? `<div class="upgrade-box"><div><b>Upgrade to Level ${rep.level + 1}</b><small>+35% extraction speed · worker cap ${rep.workerCap} → ${nextCap} · +30 storage capacity</small></div><div class="cost-row">${costChips(rep.upgradeCost, g.state.inv, true)}</div><button class="btn small ${rep.canUpgrade ? 'primary' : 'ghost'}" data-action="upgrade_mine" data-arg="${id}" ${rep.canUpgrade ? '' : 'disabled'}>${rep.canUpgrade ? 'Upgrade Mine' : 'Missing materials'}</button></div>` : `<div class="upgrade-box maxed"><b>Maximum upgrade level reached</b><small>This extraction facility is fully upgraded.</small></div>`}
-    <div class="note">Earth Pals mine faster (+50%). Fire Pals can smelt ore into ingots while mining. Electric Pals boost extraction (+25%) and a powered generator adds +20%. Handiwork and Transport Pals speed up work and delivery. Dark Pals uncover extra secondary materials. Output fills the mine storage until you withdraw it or upgrade.</div>
+    <div class="note">Earth Pals mine faster (+50%). Fire Pals can smelt ore into ingots while mining (but work 15% slower in rain). Electric Pals boost extraction (+25%) and a powered generator adds +20%. Handiwork and Transport Pals speed up work and delivery. Dark Pals uncover extra secondary materials. Output fills the mine storage until you withdraw it or upgrade.<br><b>Haul logistics:</b> each Haul Cart Track within 7 blocks of this mine adds +50 storage and +25% speed (max 2). Pals working at a Warehouse (Transporting) each add +50 storage and +8% speed (max 4). <b>Pal skills:</b> each work-skill level adds +12% speed; the Deep Miner trait adds +25%; the Prospector egg move adds +20% output and extra secondary ore. <b>Season:</b> ore output is ×${rep.seasonOre} in ${esc(rep.seasonName)}; in spring, depleted deposits slowly refill.</div>
     <h4 class="sec-title">Assigned Pals <small>Workers walk to the mine and animate while extracting.</small></h4>
     <div class="worker-list">${workersHtml}</div>
     <h4 class="sec-title">Assign a base Pal <small>${rep.assigned >= rep.workerCap ? 'Mine is full — upgrade for more worker slots.' : 'Earth, Fire, Electric, Water, Dark or mining / lumbering / handiwork Pals can work here.'}</small></h4>
@@ -539,20 +586,89 @@ function inventoryPanel(ui: UI): string {
   return tabBar + goldBanner(ui) + (ui.invTab === 'craft' ? craftTab(ui) : itemsTab(ui));
 }
 
+function villagePanel(ui: UI): string {
+  const g = ui.game, st = g.state;
+  const v = villageReport(g, ui.activeVillageId || '');
+  if (!v) return `<div class="empty">This village is no longer available.</div>`;
+  const q = v.quest;
+  const pct = Math.max(0, Math.min(100, v.pct));
+  const repHeader = `<div class="village-hero">
+      <div class="village-top"><div><h3>${esc(v.name)} <span class="pill" style="color:${v.tierColor}">${esc(v.tierName)} · ${v.rep} / ${REP_MAX} rep</span></h3><small>${v.next !== null ? `Next rank at ${v.next} reputation` : 'Maximum reputation reached'} · Trade prices here: buy ×${v.buyMul.toFixed(2)}, sell ×${v.sellMul.toFixed(2)}</small></div></div>
+      ${bar(pct, 'cyan')}
+      ${v.market ? `<div class="market-note">Market shift · ${esc(v.market)}</div>` : ''}
+    </div>`;
+  const perk = (ok: boolean, name: string, desc: string) => `<div class="perk ${ok ? 'ok' : 'miss'}"><b>${ok ? '✓' : '🔒'} ${esc(name)}</b><small>${esc(desc)}</small></div>`;
+  const perks = `<div class="perk-grid">
+      ${perk(true, 'Trade rank', `Current prices: buy ×${v.buyMul.toFixed(2)}, sell ×${v.sellMul.toFixed(2)}. Known: sell +5%. Trusted: buy −5%, sell +10%. Hero: buy −12%, sell +15%.`)}
+      ${perk(v.perkGuard, 'Hire a base guard', `Known (20 rep) · ${v.guardCost} gold for ${v.guardDays} days: a guard defends your nearest base day and night.`)}
+      ${perk(v.perkSleep, 'Rest until dawn', 'Trusted (50 rep): rest at the inn to wake at 06:00 with health, stamina and food restored.')}
+      ${perk(v.perkPlot, 'Buy a village plot', `Trusted (50 rep) · ${v.plotCost} gold: founds a new Palbox base site beside the village.`)}
+      ${perk(v.tier >= 2, 'Extra trader stock', v.tier >= 2 ? 'Unlocked: this village traders now sell extra rare goods.' : 'Unlocks at Trusted (50 rep): village traders add rare goods to their stock.')}
+    </div>`;
+  let questHtml = `<div class="empty small">No quest right now. Wait a moment and talk to a villager again.</div>`;
+  if (q) {
+    const progTxt = q.kind === 'gather' ? `${v.questProgress} / ${q.count} collected`
+      : q.kind === 'clear_camp' ? (v.questProgress >= 1 ? 'Bandit camp cleared' : 'Bandit camp not cleared yet')
+      : (v.questProgress >= 1 ? 'Lost Pal captured' : 'Lost Pal not found yet');
+    const btn = q.status === 'offered'
+      ? `<button class="btn small primary" data-action="quest_accept" data-arg="${esc(v.id)}">Accept Quest</button>`
+      : v.questDone ? `<button class="btn small gold" data-action="quest_claim" data-arg="${esc(v.id)}">Turn In &amp; Claim Reward</button>`
+      : `<button class="btn small ghost" disabled>In Progress</button>`;
+    questHtml = `<div class="quest-card ${q.status === 'active' && v.questDone ? 'ready' : ''}">
+        <div class="quest-mid"><div class="quest-title"><b>${esc(q.title)}</b> <span class="pill">${q.status === 'offered' ? 'Offer' : v.questDone ? 'Ready to turn in' : 'Active'}</span></div>
+          <small>${esc(q.desc)}</small>
+          <small><b>Giver:</b> ${esc(q.giver)} · <b>Progress:</b> ${esc(progTxt)}</small>
+          <div class="bar-row"><span>Progress</span>${bar(q.kind === 'gather' ? (v.questProgress / Math.max(1, q.count || 1)) * 100 : v.questProgress * 100, 'cyan')}<em>${q.kind === 'gather' ? `${v.questProgress}/${q.count}` : `${Math.round(v.questProgress * 100)}%`}</em></div>
+          <div class="quest-rewards"><span class="pill">${q.rewardGold} gold</span> <span class="pill">${q.rewardXp} XP</span> <span class="pill">+${q.rewardRep} rep</span>${q.rewardItem ? ` <span class="pill">${q.rewardItem.count} × ${esc(itemName(q.rewardItem.item))}</span>` : ''}</div>
+        </div>
+        ${btn}
+      </div>`;
+  }
+  const guard = v.guardActive
+    ? `<div class="service-row"><div><b>Guard hired: ${esc(st.hiredGuards[v.id]?.name || 'Guard')}</b><small>Guards your nearest base day and night until day ${v.guardUntil}.</small></div><span class="pill">Active</span></div>`
+    : `<div class="service-row"><div><b>Hire a base guard</b><small>${v.perkGuard ? `A guard protects your nearest base for ${v.guardDays} days.` : 'Requires Known (20 reputation).'}</small></div><button class="btn small ${v.perkGuard && st.gold >= v.guardCost ? 'primary' : 'ghost'}" data-action="hire_guard" data-arg="${esc(v.id)}" ${v.perkGuard && st.gold >= v.guardCost ? '' : 'disabled'}>${v.guardCost} gold</button></div>`;
+  const sleep = `<div class="service-row"><div><b>Rest until dawn</b><small>${v.perkSleep ? 'Recover health, stamina and food and wake at 06:00.' : 'Requires Trusted (50 reputation).'}</small></div><button class="btn small ${v.perkSleep ? 'cyan' : 'ghost'}" data-action="village_rest" data-arg="${esc(v.id)}" ${v.perkSleep ? '' : 'disabled'}>Rest</button></div>`;
+  const plot = v.plotOwned
+    ? `<div class="service-row"><div><b>Village plot owned</b><small>Your Palbox base beside the village is registered. Open the Palbox to deploy Pals.</small></div><span class="pill">Owned</span></div>`
+    : `<div class="service-row"><div><b>Buy a village plot</b><small>${v.perkPlot ? 'Founds a new Palbox base site beside the village (max 4 bases).' : 'Requires Trusted (50 reputation).'}</small></div><button class="btn small ${v.perkPlot && st.gold >= v.plotCost ? 'primary' : 'ghost'}" data-action="village_plot" data-arg="${esc(v.id)}" ${v.perkPlot && st.gold >= v.plotCost ? '' : 'disabled'}>${v.plotCost} gold</button></div>`;
+  return `${repHeader}
+    <h4 class="sec-title">Reputation perks <small>Earn reputation with quests, special orders, trades, and by defending the village during events.</small></h4>
+    ${perks}
+    <h4 class="sec-title">Village quest <small>One quest per village at a time. Accept it, finish it, then turn it in here.</small></h4>
+    ${questHtml}
+    <h4 class="sec-title">Village services</h4>
+    <div class="service-list">${guard}${sleep}${plot}</div>`;
+}
+
 function pausePanel(ui: UI): string {
   const g = ui.game, st = g.state, p = st.player;
   const hours = Math.floor(st.sessionTime / 3600), mins = Math.floor((st.sessionTime % 3600) / 60);
+  const season = seasonOf(st.worldTime);
   return `<div class="pause-info">
       <div><span>Explorer level</span><b>${p.level}</b></div>
       <div><span>Day</span><b>${g.dayNumber}</b></div>
+      <div><span>Season</span><b>${esc(season.name)} · day ${seasonDayOf(st.worldTime)}/3</b></div>
       <div><span>World seed</span><b>${st.seed}</b></div>
       <div><span>Play time</span><b>${hours}h ${mins}m</b></div>
       <div><span>Base Pals</span><b>${st.pals.length}</b></div>
       <div><span>Objectives</span><b>${st.objectiveStage}/${18}</b></div>
       <div><span>Gold</span><b>${st.gold}</b></div>
       <div><span>Trades</span><b>${st.stats.trades}</b></div>
+      <div><span>Quests completed</span><b>${st.stats.questsDone}</b></div>
+      <div><span>Special orders</span><b>${st.stats.ordersDone}</b></div>
+      <div><span>Dungeons cleared</span><b>${st.stats.dungeonsCleared}</b></div>
+      <div><span>Sieges survived</span><b>${st.stats.siegesSurvived}</b></div>
       <div><span>Bandits defeated</span><b>${st.stats.banditsKilled}</b></div>
       <div><span>Villages found</span><b>${st.stats.villagesFound}</b></div>
+      <div><span>Final boss</span><b>${st.finalBossDefeated ? 'Colossus defeated ✓' : 'Not defeated'}</b></div>
+    </div>
+    <h4 class="sec-title">Share world <small>Seed code = same map for a new game. Save code = all progress.</small></h4>
+    <div class="share-box">
+      <div class="share-row"><input class="search" id="share-seed" type="text" readonly value="${esc(encodeSeedCode(st.seed))}" /><button class="btn tiny" data-action="share_seed">Seed code</button></div>
+      <textarea id="share-code" class="share-code" rows="3" placeholder="PALB-SAVE-1:... (press Create save code, or paste a friend's code here and press Import)" spellcheck="false">${esc(ui.shareCode || '')}</textarea>
+      ${ui.shareError ? `<div class="share-err">${esc(ui.shareError)}</div>` : ''}
+      <div class="filter-row wrap"><button class="btn small primary" data-action="share_export">Create save code</button><button class="btn small cyan" data-action="share_import">Import pasted save code</button></div>
+      <small class="muted">${ui.shareCode ? `Save code ready (${ui.shareCode.length} characters). Select the text and copy it to share, or keep it as a backup.` : 'Save codes include terrain edits, bases, Pals, gold, quests and reputation. Importing replaces the save in this browser.'}</small>
     </div>
     <div class="menu-list">
       <button class="btn primary big" data-action="resume">Resume Adventure</button>
@@ -610,6 +726,14 @@ function helpPanel(_ui: UI): string {
       <li><b>Trade for gold:</b> walk up to a village merchant and press E / INTERACT to open the trade menu. Sell resources and creature materials for gold, buy tools, spheres, seeds and rare goods. Every trader has own stock and gold that refresh over time.</li>
       <li><b>Build automated resource mines:</b> find a glowing surface ore boulder or a deposit in a cave, then place the matching mine inside your Palbox territory near it (within 7 blocks). The Quarry and Wood Logging Camp need no deposit. Interact with a mine to see richness, remaining capacity, production per minute, storage, delivery status and upgrade level, and to assign Pals. Earth, Fire, Electric, Water, Dark, Handiwork, Mining, Lumbering and Transporting Pals each help.</li>
       <li><b>Fight bandits and survive events:</b> bandit scavengers, raiders, heavy armor, archers, scouts, captains, leaders and warlords roam the roads and guard camps. Clear a camp leader for a gold reward. Watch the event banner for merchant caravans, bandit caravans, village attacks, mine raids, Pal migrations, storm Pals, zombie hordes and Alpha Pals guarding rich deposits.</li>
+      <li><b>Help villages and earn reputation:</b> press E / INTERACT on a villager or village guard to open the <b>Village</b> panel. Accept quests (gather goods, clear a nearby bandit camp, or find and capture a lost Pal) and turn them in for gold, XP and reputation. Ranks: Stranger (0), Known (20), Trusted (50), Hero (90). Higher ranks give better trade prices, extra trader stock at Trusted, rest-until-dawn at Trusted, a hireable base guard from Known, and a Palbox plot beside the village at Trusted (800 gold). Cleared bandit camps rebuild after about two days, stronger each time.</li>
+      <li><b>Special orders, blueprints and market shifts:</b> every trader offers one <b>special order</b> (deliver goods for bonus gold and reputation) that refreshes with their stock. Traveling merchant caravans sell rare <b>blueprints</b> that unlock bulk Steel Ingot, Charcoal, Sphere and Amethyst Alloy recipes. Finishing events also shifts market prices for 15 minutes.</li>
+      <li><b>Pal roles and commands:</b> in Pals → Palbox, give a base Pal a quick role: Mine (mines only), Farm (farm plots only), Haul (warehouse and transport jobs), Guard (patrols the base, +25% damage, never takes jobs) or Auto. Your companion has commands: Follow, Stay, Hunt (attacks enemies near you) and Return. Pals raise their work skill level (max 5, +12% work speed per level) by working. Alpha Pals (bosses) keep +12% stats and an element egg move; eggs can inherit egg moves from parents.</li>
+      <li><b>Mine logistics:</b> build a <b>Haul Cart Track</b> within 7 blocks of a resource mine inside your base (+50 storage, +25% speed, max 2 per mine). Pals working at a Warehouse each add +50 storage and +8% mine speed (max 4). Smelters auto-forge Steel Axes from 2 Steel Ingots and 1 Wood into base storage.</li>
+      <li><b>Seasons and weather:</b> the year has four seasons of 3 days each: Spring (crops +20%, ore +10%, depleted mines slowly refill), Summer (crops +5%), Autumn (crops +15%, Earth Pals common), Winter (crops −35%, ore −5%). Rain boosts farm growth by 25% but Fire Pals work 15% slower in mines and storms attract rare Pals.</li>
+      <li><b>Dungeons and the expedition portal:</b> press E at a dungeon entrance in the world, or build an <b>Expedition Portal</b> in your base and press E, to start a 3-wave dungeon run. Clear all waves for gold, XP, Amethyst, Pal Essence and a rare Pal egg (sent to a base Incubator).</li>
+      <li><b>Weekly siege and final boss:</b> every 7th night (days 7, 14, 21 and so on) at 20:00, bandits and the undead lay siege to your base. Survive for gold, a Monster Core, village reputation and a spot in your record. After you survive a siege (day 10 or later) the <b>Cinderpeak Colossus</b> can appear as an event; defeat or capture it for the Cinderpeak Crown. Finish the Codex goal (catch one Pal of each element) and claim 500 gold and a Monster Core in the Codex tab.</li>
+      <li><b>Share worlds:</b> in the pause menu, press <b>Seed code</b> or <b>Create save code</b>. Paste a <b>PALB-SEED-…</b> code into the New World seed box for the same map, or paste a <b>PALB-SAVE-1:…</b> code into the pause menu and press Import to load a friend's full save.</li>
     </ol></section>
     <section><h4>Credits &amp; links</h4>
       <p class="small">PALBOUND: WILDLANDS is an original voxel survival sandbox. All 3D models, terrain textures, icons, sounds and music are generated by the game's own code. No third-party game assets are bundled.</p>
@@ -630,6 +754,7 @@ export function renderPanelContent(ui: UI): { title: string; sub: string; body: 
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };
     case 'trade': return { title: 'Trade', sub: 'Buy and sell goods for gold coins', body: tradePanel(ui) };
     case 'mine': return { title: 'Resource Mine', sub: 'Deposit, assigned Pals, production, storage and upgrades', body: minePanel(ui) };
+    case 'village': return { title: 'Village', sub: 'Quests, reputation perks and village services', body: villagePanel(ui) };
     case 'pause': return { title: 'Paused', sub: 'Take a breath, explorer', body: pausePanel(ui) };
     case 'settings': return { title: 'Settings', sub: 'Graphics, sound and controls', body: settingsPanel(ui) };
     case 'help': return { title: 'How to Play', sub: 'Controls, survival tips and credits', body: helpPanel(ui) };
