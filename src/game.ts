@@ -3706,7 +3706,7 @@ export class Game {
     if (npc.npcRole === 'guard') { this.ui.toast(`${npc.name}: "Stay alert, traveler. Bandits and aggressive Pals prowl outside the village."`, 'info'); return; }
     const lines = [
       '"Welcome to our village! The traders have fresh stock."',
-      '"Ore boulders on the surface mark rich deposits. Build a mine near one."',
+      '"All ore is deep underground. Watch the HUD deposit line under your feet, then build a mine near that spot."',
       '"Bandits have been raiding the roads. Keep your gold close."',
       '"Earth Pals work fastest in mines. Fire Pals smelt ore while they dig."',
       '"Build a Quarry or Logging Camp inside your Palbox territory and the Pals do the work."',

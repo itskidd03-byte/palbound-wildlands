@@ -107,6 +107,7 @@ export class UI {
 
         <div class="hud-tc">
           <div class="biome-chip panel-glass"><span id="hud-biome">Meadow Plains</span><em id="hud-weather"></em><em id="hud-depth"></em></div>
+          <div class="prospect-chip panel-glass hidden" id="hud-prospect-chip"><span id="hud-prospect"></span></div>
           <div id="hud-raid" class="raid-banner hidden"></div>
           <div id="hud-event" class="event-banner hidden"></div>
           <div id="boss-bar" class="boss-bar hidden">
@@ -632,7 +633,8 @@ export class UI {
     const weatherName = g.weatherKind === 'clear' ? '' : g.weatherKind === 'rain' ? '🌧 Rain · fire −15%, crops +25%' : g.weatherKind === 'snow' ? '❄ Snow' : '🌋 Ashfall';
     const season = seasonOf(st.worldTime);
     const sDay = seasonDayOf(st.worldTime);
-    const timeSig = `${g.dayNumber}|${timeStr}|${biomeName}|${weatherName}|${depth > 3 ? depth : 0}|${season.key}|${sDay}`;
+    const depHere = g.underground ? null : g.world.depositAt(px, pz);
+    const timeSig = `${g.dayNumber}|${timeStr}|${biomeName}|${weatherName}|${depth > 3 ? depth : 0}|${season.key}|${sDay}|${depHere ? depHere.kind + depHere.richness + ':' + depHere.depth : ''}`;
     if (timeSig !== this.timeSig) {
       this.timeSig = timeSig;
       setT('hud-time', `Day ${g.dayNumber} · ${timeStr} · ${season.name} ${sDay}/3${g.isNight ? ' · Night' : ''}`);
@@ -641,6 +643,15 @@ export class UI {
       const tt = document.getElementById('hud-time'); if (tt) tt.title = `${season.name}: ${season.desc}`;
       setT('hud-depth', depth > 3 ? `Depth ${depth}m` : '');
       setT('map-coords', `${px}, ${pz} · Y ${Math.round(p.y)}`);
+      const depEl = document.getElementById('hud-prospect-chip');
+      if (depEl) {
+        depEl.classList.toggle('hidden', !depHere);
+        if (depHere) {
+          const names: Record<string, string> = { coal: 'Coal', copper: 'Copper', iron: 'Iron', silver: 'Silver', gold: 'Gold', crystal: 'Crystal', rare: 'Rare minerals' };
+          setT('hud-prospect', `⛏ ${names[depHere.kind] || depHere.kind} deposit below · ${depHere.richness.toFixed(2)}× · ${depHere.depth} blocks down`);
+          depEl.title = 'All ore is underground. Build a matching mine within 7 blocks of this spot, inside your Palbox territory.';
+        }
+      }
     }
 
     // ---- raid banner ----

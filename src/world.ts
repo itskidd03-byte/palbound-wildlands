@@ -610,25 +610,8 @@ export class World {
     let feat = this.chunkFeatures.get(this.chunkKey(cx, cz));
     if (feat) for (const [lx, y, lz, id] of feat) data[(y << 8) | (lz << 4) | lx] = id;
     this.decorateTrees(ch, feat ? feat : null);
-    // visible surface ore boulders mark rich deposits (survey clue for prospectors)
-    for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++) {
-      const wx = cx * CS + lx, wz = cz * CS + lz, ci = wx + wz * WS;
-      const b = this.biomes[ci];
-      if (b === 0 || b === 1) continue;
-      const h = this.heights[ci];
-      if (h < SEA_LEVEL + 1 || h > WH - 5) continue;
-      const dep = this.depositAt(wx, wz);
-      if (!dep) continue;
-      const roll = hash2(wx, wz, seed + 919);
-      if (roll > 0.055 * dep.richness) continue;
-      const oreId = dep.kind === 'coal' ? B.COAL_ORE : dep.kind === 'copper' ? B.COPPER_ORE : dep.kind === 'iron' ? B.IRON_ORE
-        : dep.kind === 'silver' ? B.SILVER_ORE : dep.kind === 'gold' ? B.GOLD_ORE : dep.kind === 'crystal' ? B.CRYSTAL
-        : [B.DIAMOND_ORE, B.EMERALD_ORE, B.RUBY_ORE, B.SAPPHIRE_ORE, B.PLATINUM_ORE][Math.floor(hash2(wx, wz, seed + 77) * 5) % 5];
-      for (let yy = h + 1; yy <= h + 2; yy++) {
-        const idx = (yy << 8) | (lz << 4) | lx;
-        if (data[idx] === B.AIR) data[idx] = oreId; else break;
-      }
-    }
+    // All ore stays underground: the deterministic column veins above are the only ore source.
+    // Nothing is placed on top of the grass; the HUD deposit readout guides prospecting instead.
   }
 
   private decorateTrees(ch: Chunk, _feat: [number, number, number, number][] | null): void {

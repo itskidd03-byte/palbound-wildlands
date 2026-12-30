@@ -6,6 +6,12 @@
 .tut-skip { border: 0; background: rgba(255, 255, 255, 0.08); color: #b9c9d8; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
 .tut-skip:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
 
+/* underground-only ore: HUD prospecting readout */
+.prospect-chip { display: inline-flex; align-items: center; max-width: 100%; padding: 4px 13px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #ffe3a3; }
+.prospect-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.touch .prospect-chip { font-size: 10.5px; padding: 3px 10px; }
+@media (max-width: 760px) { .prospect-chip { font-size: 10px; padding: 3px 9px; } }
+
 .village-hero { background: linear-gradient(135deg, rgba(34, 62, 86, 0.75), rgba(18, 34, 50, 0.75)); border: 1px solid rgba(120, 190, 235, 0.25); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
 .village-hero h3 { margin: 0 0 4px; font-size: 1.15rem; }
 .village-hero small { color: #b8cada; }
