@@ -3,6 +3,7 @@ import {
   B, BLOCKS, ITEMS, ITEM_IDS, RECIPES, RECIPE_MAP, BUILD_ENTRIES, STRUCTURE_DEFS, STRUCTURE_LIST, BIOMES, BIOME_BY_KEY,
   ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES, BASE_LEVELS, baseLevelDef, parseCost, payFromMap, itemName, isSolidBlock,
   DAY_LENGTH, SEA_LEVEL, WORLD_SIZE, WORLD_HEIGHT, SAVE_KEY, QUALITY_SETTINGS, OBJECTIVES,
+  BAG_TIERS, bagTierDef, repairCostFor, itemRarity,
   type BuildEntry, type Recipe, type ToolDef, type StructureDef,
 } from './data';
 import {
@@ -27,7 +28,7 @@ import { createNewState, loadState, saveState, hasSave, decodeSeedCode } from '.
 import * as EX from './expansions';
 import * as EXR from './expansions-runtime';
 import { clamp, smoothstep, hash2, hashString, RNG, dist2d } from './core/rng';
-import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData, TraderState } from './types';
+import type { GameState, PalInstance, StructureData, Cost, Quality, Element, Job, BaseData, EggData, TraderState, GroundLoot } from './types';
 
 const CS = 16;
 const ELEMENT_LIST = ['grass', 'fire', 'water', 'earth', 'electric', 'ice', 'dark', 'flying', 'neutral'] as const;
@@ -140,6 +141,11 @@ export class Game {
   playerModel!: CreatureModel & { toolGroup: THREE.Group };
   placedKeys = new Set<string>();
   structs = new Map<string, StructInst>();
+  lootBags = new Map<string, THREE.Group>();
+  private lootCooldown = new Map<string, number>();
+  private lootDisarmed = new Set<string>();
+  private lootCollectT = 0.2;
+  private nearestLoot: GroundLoot | null = null;
   palMobs = new Map<string, Mob>();
   wildMobs: Mob[] = [];
   zombies: Mob[] = [];
@@ -357,6 +363,9 @@ export class Game {
       this.placedKeys = new Set(this.state.placed);
       // restore structures and bases, or spawn loot caches for a new world
       for (const s of this.state.structures) this.spawnStructureRuntime(s);
+      // restore ground loot bags (remove expired death bags)
+      this.state.groundLoot = this.state.groundLoot.filter(b => !(b.expireAt !== undefined && this.state.worldTime >= b.expireAt));
+      for (const b of this.state.groundLoot) this.spawnLootBagMesh(b);
       if (!saved) {
         for (const poi of this.world.pois) {
           if (!poi.loot) continue;
@@ -454,6 +463,8 @@ export class Game {
     this.projectiles = [];
     for (const f of this.fxs) this.scene.remove(f.mesh);
     this.fxs = [];
+    for (const m of this.lootBags.values()) this.scene.remove(m);
+    this.lootBags.clear(); this.lootCooldown.clear(); this.lootDisarmed.clear(); this.nearestLoot = null;
     this.structHp.clear();
     for (const s of this.structs.values()) this.scene.remove(s.obj);
     this.structs.clear();
@@ -590,6 +601,7 @@ export class Game {
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
     this.attackAnimT = Math.max(0, this.attackAnimT - dt);
     this.updatePlayer(dt);
+    this.updateLootBags(dt);
     this.world.streamTick(this.state.player.x, this.state.player.z, QUALITY_SETTINGS[this.state.settings.quality].radius, 6);
     this.updateAim();
     this.updatePlacing();
@@ -786,6 +798,8 @@ export class Game {
 
   private respawnPlayer(): void {
     const p = this.state.player;
+    const deathX = p.x, deathZ = p.z;
+    const deathY = this.underground ? p.y : worldTop(this.world, deathX, deathZ) + 0.05;
     p.x = p.respawnX; p.z = p.respawnZ;
     const top = worldTop(this.world, p.x, p.z);
     p.y = Math.max(p.respawnY, top) + 0.1;
@@ -793,6 +807,20 @@ export class Game {
     this.playerVel.set(0, 0, 0); this.dodgeT = 0; this.hurtIFrames = 1.5;
     this.zombies.forEach((z) => { z.aggro = false; z.aggroUntil = 0; });
     this.ui.toast('You were overwhelmed... but the Wildlands give you another chance.', 'error');
+    if (this.state.settings.deathBag) {
+      const dropped: Record<string, number> = {};
+      for (const [id, n] of Object.entries(this.state.inv)) {
+        if (n <= 0) continue;
+        const drop = Math.ceil(n * 0.5);
+        if (drop > 0) dropped[id] = drop;
+        const left = n - drop;
+        if (left > 0) this.state.inv[id] = left; else delete this.state.inv[id];
+      }
+      if (Object.keys(dropped).length) {
+        this.spawnLootBag(dropped, deathX, deathY, deathZ, { expireAt: this.state.worldTime + 630, death: true });
+        this.ui.toast('Hard mode: half of each pack stack fell into a death bag at the place you fell. Walk back within about 10 minutes to recover it.', 'error');
+      }
+    }
     this.updateCamera(0.016);
   }
 
@@ -1095,6 +1123,13 @@ export class Game {
       if (d < nearD && Math.abs((s.data.y + 0.8) - (p.y + 0.8)) < 3.0) { nearD = d; near = s; }
     }
     this.nearestStruct = near;
+    // nearest ground loot bag
+    let nearBag: GroundLoot | null = null; let nearBagD = 3.3;
+    for (const b of this.state.groundLoot) {
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d < nearBagD && Math.abs(b.y - p.y) < 3.2) { nearBagD = d; nearBag = b; }
+    }
+    this.nearestLoot = nearBag;
     // nearest villager or trader to talk / trade with
     let nearNpc: Mob | null = null; let nearNpcD = 3.8;
     for (const n of this.npcs) {
@@ -1138,6 +1173,8 @@ export class Game {
     } else if (nearNpc) {
       const verb = nearNpc.npcType?.startsWith('trader') ? 'Trade with' : 'Talk to';
       prompt = `${this.isTouch ? 'INTERACT' : 'E'} · ${verb} ${nearNpc.name}`;
+    } else if (this.nearestLoot) {
+      prompt = `${this.isTouch ? 'INTERACT' : 'E'} · Open ${this.nearestLoot.death ? 'death bag' : 'loot bag'}`;
     } else if (near) {
       const verb = this.promptVerb(near.data.type);
       if (verb) prompt = `${this.isTouch ? 'INTERACT' : 'E'} · ${verb} ${STRUCTURE_DEFS[near.data.type]?.name || near.data.type}`;
@@ -1149,6 +1186,7 @@ export class Game {
     if (isMineType(type)) return 'Inspect';
     if (type === 'palbox') return 'Open';
     if (type === 'loot_cache') return 'Search';
+    if (type === 'storage_chest') return 'Open';
     if (type === 'bed') return 'Rest in';
     if (type === 'farm_plot') return 'Change crop on';
     if (STRUCTURE_DEFS[type]?.station && type !== 'workbench') return 'Craft at';
@@ -1236,11 +1274,11 @@ export class Game {
     this.audio.breakBlock(def.tool === 'pickaxe');
     if (def.drop) {
       const n = def.drop.min + Math.floor(Math.random() * (def.drop.max - def.drop.min + 1));
-      if (n > 0 && (def.drop.chance === undefined || Math.random() < def.drop.chance)) this.addItem(def.drop.item, n, false);
+      if (n > 0 && (def.drop.chance === undefined || Math.random() < def.drop.chance)) this.addItemOrDrop(def.drop.item, n, x + 0.5, y, z + 0.5, false);
     }
     if (id >= B.OAK_LOG && id <= B.ANCIENT_LOG) { this.state.stats.woodGathered++; this.unlock('wood'); }
     if (def.tool === 'pickaxe') this.state.stats.stoneMined++;
-    if (id === B.BERRY_BUSH) { this.unlock('berries'); if (Math.random() < 0.6) this.addItem('seeds', 1, false); }
+    if (id === B.BERRY_BUSH) { this.unlock('berries'); if (Math.random() < 0.6) this.addItemOrDrop('seeds', 1, x + 0.5, y, z + 0.5, false); }
     this.addXp(def.xp || 1);
     const key = `${x},${y},${z}`;
     this.placedKeys.delete(key);
@@ -1548,6 +1586,7 @@ export class Game {
 
   selectInventoryItem(id: string): void {
     if (!this.state || (this.state.inv[id] || 0) <= 0) return;
+    this.markSeen(id);
     const hb = this.state.hotbar;
     let idx = hb.indexOf(id);
     if (idx < 0) {
@@ -1567,8 +1606,10 @@ export class Game {
     const add = Math.min(count, Math.max(0, def.stack - cur));
     if (add <= 0) { if (!silent) this.throttledToast(`Stack full: ${def.name}.`, 'stackfull'); return 0; }
     inv[id] = cur + add;
+    const st = this.state;
+    if (!st.seenItems.includes(id) && !st.newItems.includes(id)) st.newItems.push(id);
     this.autoHotbar(id);
-    if (!silent) this.ui.pickup(`+${add} ${def.name}`);
+    if (!silent) this.ui.pickup(`+${add} ${def.name}`, itemRarity(id));
     if (id.endsWith('_shard') || id === 'pal_essence' || id === 'ancient_crystal' || id === 'monster_core' || id === 'legendary_ore') this.unlock('elemental_found');
     if (cur === 0 && def.category === 'food' && id !== 'meat') this.unlock('food_found');
     return add;
@@ -1578,13 +1619,214 @@ export class Game {
     const inv = this.state.inv;
     if ((inv[id] || 0) < count) return false;
     inv[id] -= count;
-    if (inv[id] <= 0) { delete inv[id]; this.syncHotbarEmpty(); }
+    if (inv[id] <= 0) { delete inv[id]; this.autoRefillHotbar(id); this.syncHotbarEmpty(); }
     return true;
+  }
+
+  /** Fill the hotbar slot of an emptied consumable with the best spare from the bag. */
+  private autoRefillHotbar(emptiedId: string): void {
+    if (!this.state) return;
+    const hb = this.state.hotbar, inv = this.state.inv;
+    const slot = hb.indexOf(emptiedId);
+    if (slot < 0) return;
+    const oldDef = ITEMS[emptiedId];
+    if (!oldDef) return;
+    let candidates: string[] = [];
+    if (oldDef.category === 'food') {
+      candidates = Object.keys(inv).filter(id => id !== emptiedId && (inv[id] || 0) > 0 && ITEMS[id]?.food && !hb.includes(id));
+      candidates.sort((a, b) => {
+        const fa = ITEMS[a].food!, fb = ITEMS[b].food!;
+        return (fb.hunger + fb.heal) - (fa.hunger + fa.heal);
+      });
+    } else if (oldDef.category === 'sphere') {
+      candidates = Object.keys(inv).filter(id => (inv[id] || 0) > 0 && ITEMS[id]?.sphere && !hb.includes(id));
+      candidates.sort((a, b) => (ITEMS[a].sphere?.tier || 0) - (ITEMS[b].sphere?.tier || 0));
+    }
+    const next = candidates[0];
+    if (!next) return;
+    hb[slot] = next;
+    this.ui.refreshHotbar();
+    this.throttledToast(`Auto-refilled hotbar with ${ITEMS[next].name}.`, 'autorefill', 1600, 'info');
+  }
+
+  /** Right after the player inspects an item, its NEW marker clears. */
+  markSeen(id: string): void {
+    const st = this.state;
+    if (!st) return;
+    st.newItems = st.newItems.filter(x => x !== id);
+    if (!st.seenItems.includes(id)) st.seenItems.push(id);
+  }
+
+  /** Drop part of a stack on the ground as a loot bag. */
+  dropItem(item: string, qty: number): void {
+    const def = ITEMS[item]; const have = this.state.inv[item] || 0;
+    if (!def || have <= 0) return;
+    const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
+    if (!this.removeItem(item, n)) return;
+    const p = this.state.player;
+    const bag = this.spawnLootBag({ [item]: n }, p.x, p.y + 0.02, p.z);
+    if (bag) { this.lootCooldown.set(bag.id, performance.now() / 1000 + 1.4); this.lootDisarmed.add(bag.id); }
+    this.audio.click();
+    this.ui.toast(`Dropped ${n} ${def.name}. Walk over or press E on the loot bag to pick it up.`, 'info');
+    this.ui.refreshIfOpen();
+  }
+
+  /** Permanently discard items (the bag UI asks for a confirm first). */
+  trashItem(item: string, qty: number): void {
+    const def = ITEMS[item]; const have = this.state.inv[item] || 0;
+    if (!def || have <= 0) return;
+    const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
+    if (!this.removeItem(item, n)) return;
+    this.audio.click();
+    this.ui.toast(`Discarded ${n} ${def.name}.`, 'info');
+    this.ui.refreshIfOpen();
+  }
+
+  /** Repair a damaged tool with materials from the bag near an Anvil or Workbench. */
+  repairItem(id: string): void {
+    const def = ITEMS[id];
+    if (!def?.tool || (this.state.inv[id] || 0) <= 0) return;
+    const max = def.tool.durability;
+    if (this.durabilityOf(id) >= max) { this.throttledToast('That tool is already at full durability.', 'repairfull', 1400, 'info'); return; }
+    const cost = repairCostFor(id);
+    if (!cost) return;
+    const p = this.state.player;
+    const near = [...this.structs.values()].some(s => (s.data.type === 'anvil' || s.data.type === 'workbench') && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5);
+    if (!near) { this.throttledToast('Stand near an Anvil or Workbench to repair tools.', 'repairnear', 1600, 'info'); return; }
+    if (!payFromMap(cost, this.state.inv)) { this.throttledToast('Missing materials to repair that tool.', 'repaircost'); this.audio.error(); return; }
+    this.state.durability[id] = max;
+    this.audio.craft();
+    this.ui.toast(`Repaired ${def.name} to ${max}/${max}.`, 'good');
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+
+  /** Upgrade the bag to the next tier (20 → 30 → 40 slots per page). Old items are never lost. */
+  upgradeBag(): void {
+    const st = this.state;
+    const cur = bagTierDef(st.bagTier || 1);
+    const next = BAG_TIERS.find(t => t.tier === cur.tier + 1);
+    if (!next) return;
+    if (!payFromMap(next.cost, st.inv)) { this.throttledToast(`Missing materials for the ${next.name}.`, 'bagcost'); this.audio.error(); return; }
+    st.bagTier = next.tier;
+    this.audio.craft();
+    this.ui.toast(`Bag upgraded: ${next.name}. It now shows ${next.slots} slots per page.`, 'good');
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+
+  // ---- Storage chests ---------------------------------------------------------
+  chestDeposit(chestId: string, item: string, qty: number): void {
+    const s = this.structs.get(chestId); const def = ITEMS[item];
+    if (!s || s.data.type !== 'storage_chest' || !def) return;
+    const have = this.state.inv[item] || 0;
+    if (have <= 0) return;
+    const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
+    if (!this.removeItem(item, n)) return;
+    s.data.stock ||= {};
+    s.data.stock[item] = (s.data.stock[item] || 0) + n;
+    this.throttledToast(`Stored ${n} ${def.name}.`, 'cheststore', 900, 'good');
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+
+  chestDepositMaterials(chestId: string): void {
+    const s = this.structs.get(chestId);
+    if (!s || s.data.type !== 'storage_chest') return;
+    let moved = 0, kinds = 0;
+    for (const [id, n] of Object.entries({ ...this.state.inv })) {
+      const d = ITEMS[id];
+      if (!d || n <= 0 || (d.category !== 'resource' && d.category !== 'block')) continue;
+      if (!this.removeItem(id, n)) continue;
+      s.data.stock ||= {};
+      s.data.stock[id] = (s.data.stock[id] || 0) + n;
+      moved += n; kinds++;
+    }
+    if (moved > 0) { this.audio.craft(); this.ui.toast(`Stored ${moved} materials (${kinds} stacks) in the chest.`, 'good'); this.ui.refreshIfOpen(); this.saveGame(false); }
+    else this.throttledToast('No materials in your bag to store.', 'chestempty', 1400, 'info');
+  }
+
+  chestWithdraw(chestId: string, item: string, all = false): void {
+    const s = this.structs.get(chestId);
+    if (!s || s.data.type !== 'storage_chest' || !s.data.stock) return;
+    const keys = all ? Object.keys(s.data.stock) : [item];
+    const got: string[] = []; let rarity = 0; let full = false;
+    for (const k of keys) {
+      const def = ITEMS[k];
+      const have = s.data.stock[k] || 0;
+      if (!def || have <= 0) continue;
+      const space = Math.max(0, def.stack - (this.state.inv[k] || 0));
+      const take = Math.min(have, space);
+      if (take <= 0) { full = true; continue; }
+      const add = this.addItem(k, take, true);
+      if (add > 0) { got.push(`${add} ${def.name}`); rarity = Math.max(rarity, itemRarity(k)); s.data.stock[k] = have - add; if (s.data.stock[k] <= 0) delete s.data.stock[k]; }
+      if ((s.data.stock[k] || 0) > 0) full = true;
+    }
+    if (got.length) { this.audio.pickup(); this.ui.pickup(got.join(' · '), rarity); }
+    if (full) this.throttledToast('Bag stacks are full for some chest items. They stay in the chest.', 'lootfull', 1800, 'info');
+    if (all && !Object.keys(s.data.stock).length) this.ui.toast('Chest emptied.', 'good');
+    this.ui.refreshIfOpen();
+    this.saveGame(false);
+  }
+
+  /** Bag "Store in chest" shortcut: deposits into the closest storage chest within 6 blocks. */
+  depositToNearbyChest(item: string): void {
+    const p = this.state.player;
+    let best: StructInst | null = null; let bd = 6.5;
+    for (const s of this.structs.values()) {
+      if (s.data.type !== 'storage_chest') continue;
+      const d = Math.hypot(s.data.x - p.x, s.data.z - p.z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best) { this.throttledToast('No Storage Chest nearby. Build one from BUILD → Storage.', 'chestnone', 1800, 'info'); return; }
+    this.chestDeposit(best.data.id, item, this.state.inv[item] || 0);
+  }
+
+  /** Drag a bag item onto a hotbar slot (swaps if the item is already on the hotbar). */
+  hotbarSet(slot: number, item: string): void {
+    if (slot < 0 || slot > 7 || !ITEMS[item] || (this.state.inv[item] || 0) <= 0) return;
+    const hb = this.state.hotbar;
+    while (hb.length < 8) hb.push(null);
+    const oldSlot = hb.indexOf(item);
+    if (oldSlot === slot) return;
+    if (oldSlot >= 0) { const tmp = hb[slot]; hb[slot] = item; hb[oldSlot] = tmp; }
+    else hb[slot] = item;
+    this.state.selectedSlot = slot;
+    this.audio.click();
+    this.ui.refreshHotbar();
+    this.ui.refreshIfOpen();
+  }
+
+  hotbarSwap(a: number, b: number): void {
+    if (a < 0 || a > 7 || b < 0 || b > 7 || a === b) return;
+    const hb = this.state.hotbar;
+    while (hb.length < 8) hb.push(null);
+    const tmp = hb[a]; hb[a] = hb[b]; hb[b] = tmp;
+    this.audio.click();
+    this.ui.refreshHotbar();
+    this.ui.refreshIfOpen();
+  }
+
+  /** Drag one bag slot onto another to reorder it (switches the bag to Custom order). */
+  bagMove(a: string, b: string): void {
+    if (!a || !b || a === b) return;
+    const inv = this.state.inv;
+    if ((inv[a] || 0) <= 0 || (inv[b] || 0) <= 0) return;
+    const order = this.state.bagOrder.filter(id => (inv[id] || 0) > 0);
+    for (const id of Object.keys(inv)) if ((inv[id] || 0) > 0 && !order.includes(id)) order.push(id);
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    if (ia < 0 || ib < 0) return;
+    order[ia] = b; order[ib] = a;
+    this.state.bagOrder = order;
+    this.ui.bagSort = 'custom';
+    this.audio.click();
+    this.ui.refreshIfOpen();
   }
 
   equipArmor(id: string): void {
     const def = ITEMS[id];
     if (!def?.armor || (this.state.inv[id] || 0) <= 0) return;
+    this.markSeen(id);
     const old = this.state.equipment.armor;
     this.removeItem(id, 1);
     this.state.equipment.armor = id;
@@ -1597,6 +1839,7 @@ export class Game {
   useItem(id: string): void {
     const def = ITEMS[id];
     if (!def || (this.state.inv[id] || 0) <= 0) return;
+    this.markSeen(id);
     if (def.food) {
       const p = this.state.player;
       if (def.food.hunger <= 0 && p.hp >= p.maxHp - 0.5) { this.throttledToast('You are not hurt enough to need that.', 'full'); return; }
@@ -1642,9 +1885,25 @@ export class Game {
     const cur = (this.state.durability[id] ?? def.tool.durability) - amount;
     if (cur <= 0) {
       delete this.state.durability[id];
+      const wasSlot = this.state.hotbar.indexOf(id);
       this.removeItem(id, 1);
+      // quick-swap to a spare tool of the same kind in the bag
+      let spare: string | null = null;
+      if ((this.state.inv[id] || 0) <= 0) {
+        const kind = def.tool.kind;
+        spare = Object.keys(this.state.inv)
+          .filter(k => k !== id && (this.state.inv[k] || 0) > 0 && ITEMS[k]?.tool?.kind === kind && !this.state.hotbar.includes(k))
+          .sort((a, b) => {
+            const ta = ITEMS[a].tool!, tb = ITEMS[b].tool!;
+            return (tb.tier - ta.tier) || ((this.durabilityOf(b) / tb.durability) - (this.durabilityOf(a) / ta.durability));
+          })[0] || null;
+      }
       this.audio.error();
-      this.throttledToast(`Your ${def.name} broke!`, 'toolbreak', 1200);
+      if (spare && wasSlot >= 0) {
+        this.state.hotbar[wasSlot] = spare;
+        this.ui.refreshHotbar();
+        this.throttledToast(`Your ${def.name} broke! Switched to ${ITEMS[spare].name}.`, 'toolbreak', 1600, 'error');
+      } else this.throttledToast(`Your ${def.name} broke!`, 'toolbreak', 1200);
     } else this.state.durability[id] = cur;
   }
 
@@ -1730,6 +1989,14 @@ export class Game {
     if (this.placing) { this.placeCurrent(); return; }
     const dp = this.world?.pois?.find(q => q.kind === 'dungeon' && Math.hypot(q.x - this.state.player.x, q.z - this.state.player.z) < 5.5 && Math.abs(q.y - this.state.player.y) < 7);
     if (dp) { EXR.startDungeonRun(this, dp); return; }
+    if (this.nearestLoot) {
+      const bag = this.nearestLoot;
+      if (!bag.items || !Object.keys(bag.items).length) { this.removeLootBag(bag.id); return; }
+      this.lootCooldown.delete(bag.id);
+      this.audio.door();
+      this.ui.openPanel('loot', { lootSource: 'bag', lootId: bag.id });
+      return;
+    }
     const npc = this.nearestNpc;
     if (npc && npc.hp > 0) { this.interactNpc(npc); return; }
     const s = this.nearestStruct;
@@ -1737,6 +2004,7 @@ export class Game {
     const type = s.data.type;
     if (isMineType(type)) { this.audio.door(); this.ui.openPanel('mine', { mineId: s.data.id }); return; }
     if (type === 'loot_cache') { this.openLoot(s); return; }
+    if (type === 'storage_chest') { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
     if (type === 'farm_plot') { this.cycleFarmCrop(s); return; }
     if (type === 'bed') { this.sleepInBed(s); return; }
     if (type === 'palbox') { this.audio.door(); this.ui.openPanel('pals', { tab: 'base', baseId: s.data.baseId }); return; }
@@ -1747,30 +2015,173 @@ export class Game {
     this.ui.openPanel('pals', { tab: 'base', baseId: s.data.baseId || this.state.bases[0]?.id });
   }
 
+  /** Opens a cache: the first open rolls its loot and shows the loot window. */
   private openLoot(s: StructInst): void {
     const data = s.data;
-    if (data.opened) { this.ui.toast('This cache is empty.', 'info'); return; }
-    const tier = data.tier || 1;
-    const pools: Record<number, [string, number][]> = {
-      1: [['basic_sphere', 2], ['berries', 3], ['coal', 2], ['copper_ore', 2], ['seeds', 2], ['bandage', 1]],
-      2: [['improved_sphere', 2], ['iron_ore', 3], ['planks', 6], ['bandage', 2], ['arrows', 8], ['gold_ore', 1], ['cloth', 2]],
-      3: [['advanced_sphere', 2], ['monster_core', 1], ['ancient_crystal', 2], ['steel_ingot', 2], ['legendary_ore', 1], ['healing_herb', 3]],
-    };
-    const pool = pools[tier] || pools[1];
-    const picks = tier === 3 ? pool : pool.slice(0, 4);
-    const parts: string[] = [];
-    for (const [id, n] of picks) { const got = this.addItem(id, n, true); if (got > 0) parts.push(`${got} ${itemName(id)}`); }
-    data.opened = true;
-    if (s.anim.lid) s.anim.lid.rotation.x = 1.15;
-    this.state.stats.scannedRuins++;
-    this.unlock('scanned_ruins');
-    if (tier >= 2) this.unlock('ruin_loot');
-    this.addXp(20 * tier);
-    this.audio.capture(true);
-    this.burst(data.x, data.y + 0.9, data.z, tier === 3 ? '#ffcf4d' : '#ffe27a', 12, 2.6, 0.6);
-    this.ui.toast(`Cache opened: ${parts.join(', ')}`, 'good');
+    if (!data.loot) {
+      if (data.opened) { this.ui.toast('This cache is empty.', 'info'); return; }
+      const tier = data.tier || 1;
+      const pools: Record<number, [string, number][]> = {
+        1: [['basic_sphere', 2], ['berries', 3], ['coal', 2], ['copper_ore', 2], ['seeds', 2], ['bandage', 1]],
+        2: [['improved_sphere', 2], ['iron_ore', 3], ['planks', 6], ['bandage', 2], ['arrows', 8], ['gold_ore', 1], ['cloth', 2]],
+        3: [['advanced_sphere', 2], ['monster_core', 1], ['ancient_crystal', 2], ['steel_ingot', 2], ['legendary_ore', 1], ['healing_herb', 3]],
+      };
+      const pool = pools[tier] || pools[1];
+      const picks = tier === 3 ? pool : pool.slice(0, 4);
+      data.loot = {};
+      for (const [id, n] of picks) data.loot[id] = (data.loot[id] || 0) + n;
+      if (s.anim.lid) s.anim.lid.rotation.x = 1.15;
+      this.state.stats.scannedRuins++;
+      this.unlock('scanned_ruins');
+      if (tier >= 2) this.unlock('ruin_loot');
+      this.addXp(20 * tier);
+      this.audio.capture(true);
+      this.burst(data.x, data.y + 0.9, data.z, tier === 3 ? '#ffcf4d' : '#ffe27a', 12, 2.6, 0.6);
+      this.saveGame(false);
+    }
+    if (!Object.keys(data.loot || {}).length) { data.opened = true; this.ui.toast('This cache is empty.', 'info'); return; }
+    this.audio.door();
+    this.ui.openPanel('loot', { lootSource: 'cache', lootId: s.data.id });
+  }
+
+  /** Moves items from a cache or ground loot bag into the pack (what fits). */
+  takeLoot(source: 'cache' | 'bag', id: string, item = '', all = false): void {
+    let items: Record<string, number> | null = null;
+    let isCache = false;
+    let bag: GroundLoot | null = null;
+    if (source === 'cache') {
+      const inst = this.structs.get(id);
+      if (!inst || !inst.data.loot) return;
+      items = inst.data.loot; isCache = true;
+    } else {
+      bag = this.state.groundLoot.find(b => b.id === id) || null;
+      if (!bag) { this.ui.refreshIfOpen(); return; }
+      items = bag.items;
+    }
+    const keys = all ? Object.keys(items) : (item && (items[item] || 0) > 0 ? [item] : []);
+    if (!keys.length) return;
+    const got: string[] = []; let rarity = 0; let full = false;
+    for (const k of keys) {
+      const n = items[k] || 0; if (n <= 0) continue;
+      const add = this.addItem(k, n, true);
+      if (add > 0) { got.push(`${add} ${itemName(k)}`); rarity = Math.max(rarity, itemRarity(k)); items[k] = n - add; }
+      if ((items[k] || 0) <= 0) delete items[k]; else full = true;
+    }
+    if (got.length) { this.audio.pickup(); this.ui.pickup(`${got.join(' · ')}`, rarity); }
+    if (full && (got.length || !all)) this.throttledToast('Some items did not fit. They stay in the loot list — free a stack and take them.', 'lootfull', 1900, 'info');
+    if (isCache) {
+      const inst = this.structs.get(id);
+      if (inst && inst.data.loot && !Object.keys(inst.data.loot).length) {
+        inst.data.opened = true;
+        if (inst.anim.lid) inst.anim.lid.rotation.x = 1.15;
+        this.ui.toast('Cache emptied. Everything is in your pack.', 'good');
+      }
+    } else if (bag && !Object.keys(bag.items).length) {
+      this.removeLootBag(bag.id);
+    }
     this.saveGame(false);
     this.ui.refreshIfOpen();
+  }
+
+  /** Adds what fits and drops the rest as a ground loot bag at the source position. */
+  addItemOrDrop(id: string, count: number, x?: number, y?: number, z?: number, silent = true): number {
+    const added = this.addItem(id, count, silent);
+    const left = count - added;
+    if (left > 0) {
+      const p = this.state.player;
+      this.spawnLootBag({ [id]: left }, x ?? p.x, y ?? p.y, z ?? p.z);
+      if (!silent) this.throttledToast(`${itemName(id)} stack is full — the rest dropped as a loot bag.`, 'lootfull', 1800, 'info');
+    }
+    return added;
+  }
+
+  spawnLootBag(items: Record<string, number>, x: number, y: number, z: number, opts: { expireAt?: number; death?: boolean } = {}): GroundLoot | null {
+    const clean: Record<string, number> = {};
+    for (const [id, n] of Object.entries(items)) if (n > 0 && ITEMS[id]) clean[id] = (clean[id] || 0) + n;
+    if (!Object.keys(clean).length) return null;
+    for (const b of this.state.groundLoot) {
+      if (!!b.death === !!opts.death && Math.hypot(b.x - x, b.z - z) < 1.4 && Math.abs(b.y - y) < 2.5) {
+        for (const [id, n] of Object.entries(clean)) b.items[id] = (b.items[id] || 0) + n;
+        if (opts.expireAt) b.expireAt = Math.max(b.expireAt || 0, opts.expireAt);
+        return b;
+      }
+    }
+    const bag: GroundLoot = { id: `lootbag_${uid()}`, x, y, z, items: clean };
+    if (opts.expireAt !== undefined) bag.expireAt = opts.expireAt;
+    if (opts.death) bag.death = true;
+    this.state.groundLoot.push(bag);
+    this.spawnLootBagMesh(bag);
+    return bag;
+  }
+
+  private spawnLootBagMesh(bag: GroundLoot): void {
+    if (this.lootBags.has(bag.id)) return;
+    const grp = new THREE.Group();
+    const col = bag.death ? '#ff6ad5' : '#ffcf6a';
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.4), new THREE.MeshLambertMaterial({ color: bag.death ? '#5a2c64' : '#6b4a2a', emissive: col, emissiveIntensity: 0.22 }));
+    body.position.y = 0.26; body.castShadow = true; grp.add(body);
+    const trim = new THREE.MeshBasicMaterial({ color: col });
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.44), trim); lid.position.y = 0.52; grp.add(lid);
+    const knob = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), trim); knob.position.y = 0.66; grp.add(knob);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 2.2, 6, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.y = 1.5; grp.add(beam);
+    grp.position.set(bag.x, bag.y, bag.z);
+    this.scene.add(grp);
+    this.lootBags.set(bag.id, grp);
+  }
+
+  removeLootBag(bagId: string, toastText?: string): void {
+    const idx = this.state.groundLoot.findIndex(b => b.id === bagId);
+    if (idx >= 0) this.state.groundLoot.splice(idx, 1);
+    const mesh = this.lootBags.get(bagId);
+    if (mesh) { this.scene.remove(mesh); this.lootBags.delete(bagId); }
+    this.lootCooldown.delete(bagId);
+    this.lootDisarmed.delete(bagId);
+    if (toastText) this.ui.toast(toastText, 'info');
+    if (this.ui.panel === 'loot' && this.ui.activeLootId === bagId) this.ui.closePanel();
+  }
+
+  private updateLootBags(dt: number): void {
+    if (!this.state) return;
+    const p = this.state.player;
+    const now = performance.now() / 1000;
+    const t = now;
+    this.lootCollectT -= dt;
+    for (let i = this.state.groundLoot.length - 1; i >= 0; i--) {
+      const bag = this.state.groundLoot[i];
+      if (!bag) continue;
+      if (bag.expireAt !== undefined && this.state.worldTime >= bag.expireAt) {
+        this.removeLootBag(bag.id, bag.death ? 'Your death bag faded away. Its items are lost.' : undefined);
+        continue;
+      }
+      const mesh = this.lootBags.get(bag.id);
+      if (mesh) {
+        const d = Math.hypot(bag.x - p.x, bag.z - p.z);
+        mesh.visible = d < 42;
+        if (mesh.visible) { mesh.position.y = bag.y + 0.06 + Math.sin(t * 2.2 + bag.x) * 0.06; mesh.rotation.y = t * 0.7; }
+      }
+      // bags dropped by the player wait until the player steps away once
+      if (this.lootDisarmed.has(bag.id) && Math.hypot(bag.x - p.x, bag.z - p.z) > 3.0) this.lootDisarmed.delete(bag.id);
+      if (this.lootCollectT <= 0 && now >= (this.lootCooldown.get(bag.id) || 0) && !this.lootDisarmed.has(bag.id)) {
+        const d = Math.hypot(bag.x - p.x, bag.z - p.z);
+        if (d < 2.4 && Math.abs(bag.y - p.y) < 3.2) this.collectLootBag(bag);
+      }
+    }
+    if (this.lootCollectT <= 0) this.lootCollectT = 0.35;
+  }
+
+  /** Picks up what fits from a ground loot bag. The rest stays for later. */
+  collectLootBag(bag: GroundLoot): void {
+    const got: string[] = []; let rarity = 0; let full = false;
+    for (const [id, n] of Object.entries({ ...bag.items })) {
+      if (n <= 0) continue;
+      const add = this.addItem(id, n, true);
+      if (add > 0) { got.push(`${add} ${itemName(id)}`); rarity = Math.max(rarity, itemRarity(id)); bag.items[id] = n - add; }
+      if ((bag.items[id] || 0) <= 0) delete bag.items[id]; else full = true;
+    }
+    if (got.length) { this.audio.pickup(); this.ui.pickup(got.join(' · '), rarity); }
+    if (!Object.keys(bag.items).length) this.removeLootBag(bag.id);
+    else if (full && got.length) this.throttledToast('Your bag is full — some loot stays on the ground. Press E on the loot bag to see it.', 'lootfull', 1800, 'info');
   }
 
   private sleepInBed(s: StructInst): void {
@@ -1801,7 +2212,7 @@ export class Game {
   // -------------------------------------------------------------------------
   spawnStructureRuntime(data: StructureData): void {
     if (this.structs.has(data.id)) return;
-    if (!STRUCTURE_DEFS[data.type]) return;
+    if (!STRUCTURE_DEFS[data.type] && data.type !== 'loot_cache') return;
     const obj = buildStructureModel(data.type, { tier: data.tier, opened: data.opened });
     obj.position.set(data.x, data.y, data.z);
     obj.rotation.y = data.rot * Math.PI / 2;
@@ -2916,10 +3327,16 @@ export class Game {
       for (const d of drops) {
         if (d.chance !== undefined && Math.random() > d.chance) continue;
         const n = d.min + Math.floor(Math.random() * (d.max - d.min + 1));
-        const g = this.addItem(d.item, n, false);
-        if (g > 0) got.push(`${n} ${itemName(d.item)}`);
+        const g = this.addItemOrDrop(d.item, n, m.x, m.y + 0.15, m.z, false);
+        if (g > 0) got.push(`${g} ${itemName(d.item)}`);
       }
-      if (m.boss) { this.addItem('monster_core', 1, false); this.addItem('pal_essence', 2, false); got.push('1 Monster Core', '2 Pal Essence'); this.state.stats.bossesKilled++; this.unlock('boss_killed'); this.unlock('legendary_caught'); }
+      if (m.boss) {
+        const c1 = this.addItemOrDrop('monster_core', 1, m.x, m.y + 0.15, m.z, false);
+        const c2 = this.addItemOrDrop('pal_essence', 2, m.x, m.y + 0.15, m.z, false);
+        if (c1 > 0) got.push(`${c1} Monster Core`);
+        if (c2 > 0) got.push(`${c2} Pal Essence`);
+        this.state.stats.bossesKilled++; this.unlock('boss_killed'); this.unlock('legendary_caught');
+      }
       this.addXp(m.boss ? 140 + m.level * 10 : 16 + m.level * 3);
       this.burst(m.x, m.y + m.height * 0.5, m.z, ELEMENT_COLORS[sp.elements[0]] || '#ffd86a', 14, 3.0, 0.7);
       if (m.boss) { this.audio.capture(true); this.ui.toast(`Defeated ${m.name} Lv.${m.level}! The Wildlands grow quieter.`, 'good'); }
@@ -2944,7 +3361,7 @@ export class Game {
       if (def) for (const [item, a, b, chance] of def.drops) {
         if (Math.random() > chance) continue;
         const n = a + Math.floor(Math.random() * (b - a + 1));
-        const g = this.addItem(item, n, false);
+        const g = this.addItemOrDrop(item, n, m.x, m.y + 0.15, m.z, false);
         if (g > 0) got.push(`${g} ${itemName(item)}`);
       }
       this.state.stats.banditsKilled++;
@@ -2984,7 +3401,7 @@ export class Game {
     else if (t === 'skeleton') { if (Math.random() < 0.55) roll('arrows', 1, 2); roll('bone', 1, 2); }
     else if (t === 'spider') { if (Math.random() < 0.5) roll('fiber', 1, 2); if (Math.random() < 0.3) roll('cloth', 1, 1); }
     const got: string[] = [];
-    for (const [item, n] of drops) { const g = this.addItem(item, n, false); if (g > 0) got.push(`${n} ${itemName(item)}`); }
+    for (const [item, n] of drops) { const g = this.addItemOrDrop(item, n, m.x, m.y + 0.15, m.z, false); if (g > 0) got.push(`${g} ${itemName(item)}`); }
     this.addXp(12 + m.level * 3 + (m.boss ? 130 : m.ztype === 'giant' ? 35 : 0));
     this.burst(m.x, m.y + m.height * 0.5, m.z, m.boss ? '#ff6a9a' : '#b7d97a', m.boss ? 22 : 10, 3.0, 0.65);
     if (m.boss) {
@@ -3515,6 +3932,10 @@ export class Game {
     this.structs.delete(id);
     this.structHp.delete(id);
     this.state.structures = this.state.structures.filter(s => s.id !== id);
+    if (data.type === 'storage_chest' && data.stock && Object.keys(data.stock).length) {
+      this.spawnLootBag({ ...data.stock }, data.x, data.y + 0.05, data.z);
+      this.ui.toast('The chest broke! Its contents dropped as a loot bag.', 'error');
+    }
     this.burst(data.x, data.y + 1.0, data.z, def?.c2 || '#ffffff', 16, 3.2, 0.7);
     this.audio.breakBlock(true);
     if (data.baseId && data.type === 'palbox') {
@@ -4480,6 +4901,26 @@ export class Game {
       case 'equip': this.equipArmor(arg); break;
       case 'select': this.selectInventoryItem(arg); this.ui.refreshIfOpen(); break;
       case 'hotbar': this.selectHotbar(Number(arg)); this.ui.refreshIfOpen(); break;
+      case 'trash': { const [item, n] = arg.split('|'); if (item) this.trashItem(item, !n || n === 'all' ? (this.state.inv[item] || 1) : Number(n)); break; }
+      case 'drop': { const [item, n] = arg.split('|'); if (item) this.dropItem(item, !n || n === 'all' ? (this.state.inv[item] || 1) : Number(n)); break; }
+      case 'repair': this.repairItem(arg); break;
+      case 'bag_upgrade': this.upgradeBag(); break;
+      case 'bag_deposit': this.depositToNearbyChest(arg); break;
+      case 'chest_store': { const [cid, item, n] = arg.split('|'); if (cid && item) this.chestDeposit(cid, item, !n || n === 'all' ? (this.state.inv[item] || 0) : Number(n)); break; }
+      case 'chest_store_materials': this.chestDepositMaterials(arg); break;
+      case 'chest_take': { const [cid, item] = arg.split('|'); if (cid && item) this.chestWithdraw(cid, item); break; }
+      case 'chest_take_all': this.chestWithdraw(arg, '', true); break;
+      case 'loot_take': { const i = arg.indexOf('|'); if (i > 0) this.takeLoot(this.ui.lootSource, arg.slice(0, i), arg.slice(i + 1)); break; }
+      case 'loot_take_all': this.takeLoot(this.ui.lootSource, arg, '', true); break;
+      case 'hotbar_set': { const [slot, item] = arg.split('|'); this.hotbarSet(Number(slot), item); break; }
+      case 'hotbar_swap': { const [a, b] = arg.split('|'); this.hotbarSwap(Number(a), Number(b)); break; }
+      case 'bag_move': { const [a, b] = arg.split('|'); this.bagMove(a, b); break; }
+      case 'deathbag': {
+        this.state.settings.deathBag = !this.state.settings.deathBag;
+        this.ui.toast(this.state.settings.deathBag ? 'Death bag ON (hard mode): on death, half of each pack stack drops in a death bag you can recover.' : 'Death bag OFF: respawning keeps your whole pack.', 'info');
+        this.ui.refreshIfOpen();
+        break;
+      }
       case 'build_pick': {
         const i = arg.indexOf(':');
         const kind = arg.slice(0, i) as 'block' | 'structure', id = arg.slice(i + 1);

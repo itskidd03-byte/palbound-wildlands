@@ -2,6 +2,7 @@ import type { UI } from './ui';
 import {
   ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, BIOMES, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
   BASE_LEVELS, baseLevelDef, parseCost, itemName, countLogs, QUALITY_SETTINGS, type Recipe,
+  BAG_TIERS, bagTierDef, bagSlotsFor, itemRarity, RARITY_COLORS, RARITY_NAMES, repairCostFor, isLogItem, type ItemDef,
 } from '../data';
 import {
   PAL_BY_ID, PAL_SPECIES, PAL_RARITY, PAL_RARITY_COLORS, PAL_TRAITS, TRAIT_BY_ID, palStats, palPalette, type PalSpecies,
@@ -95,6 +96,7 @@ function itemsTab(ui: UI): string {
       <button class="item-main" data-action="select" data-arg="${id}">
         <span class="item-ico">${icon(def.shape, def.c1, def.c2)}</span>
         <span class="item-count">${n}</span>
+        ${ui.game.state.newItems.includes(id) ? '<span class="item-new">NEW</span>' : ''}
         <span class="item-name">${esc(def.name)}</span>
         <span class="item-sub">${CAT_LABEL[def.category] || def.category}${def.food ? ` · +${def.food.hunger} food${def.food.heal ? `, +${def.food.heal} HP` : ''}` : ''}${def.tool ? ` · ${dur}/${def.tool.durability}` : ''}${def.armor ? ` · armor ${def.armor}` : ''}</span>
         ${def.tool ? bar(durPct, durPct < 25 ? 'red' : '') : ''}
@@ -580,23 +582,60 @@ function minePanel(ui: UI): string {
 // ---------------------------------------------------------------------------
 // Inventory, pause, settings, help
 // ---------------------------------------------------------------------------
-const BAG_SLOTS = 20;
+const BAG_FILTERS: [string, string][] = [['all', 'All'], ['gear', 'Gear'], ['food', 'Food'], ['blocks', 'Blocks'], ['materials', 'Materials'], ['other', 'Other']];
+const BAG_SORTS: [string, string][] = [['type', 'Type'], ['name', 'Name'], ['value', 'Value'], ['custom', 'Custom']];
+const BAG_ORDER: Record<string, number> = { tool: 0, weapon: 1, armor: 2, food: 3, sphere: 4, block: 5, resource: 6, misc: 7 };
+
+function bagFilterOk(d: ItemDef, filter: string): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'gear') return d.category === 'tool' || d.category === 'weapon' || d.category === 'armor';
+  if (filter === 'food') return d.category === 'food';
+  if (filter === 'blocks') return d.category === 'block';
+  if (filter === 'materials') return d.category === 'resource';
+  return d.category === 'sphere' || d.category === 'misc';
+}
+
+/** Bag item ids after search, filter and sort. */
+function bagIds(ui: UI): string[] {
+  const g = ui.game, inv = g.state.inv;
+  const q = ui.bagSearch.trim().toLowerCase();
+  const ids = Object.keys(inv).filter(id => (inv[id] || 0) > 0 && ITEMS[id] && bagFilterOk(ITEMS[id], ui.bagFilter) && (!q || ITEMS[id].name.toLowerCase().includes(q)));
+  if (ui.bagSort === 'custom') {
+    const ord = g.state.bagOrder || [];
+    ids.sort((a, b) => {
+      const ia = ord.indexOf(a), ib = ord.indexOf(b);
+      return (ia < 0 ? 99999 : ia) - (ib < 0 ? 99999 : ib) || ITEMS[a].name.localeCompare(ITEMS[b].name);
+    });
+  } else if (ui.bagSort === 'name') ids.sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
+  else if (ui.bagSort === 'value') ids.sort((a, b) => itemValue(b) * (inv[b] || 0) - itemValue(a) * (inv[a] || 0) || ITEMS[a].name.localeCompare(ITEMS[b].name));
+  else ids.sort((a, b) => (BAG_ORDER[ITEMS[a].category] ?? 9) - (BAG_ORDER[ITEMS[b].category] ?? 9) || ITEMS[a].name.localeCompare(ITEMS[b].name));
+  return ids;
+}
+
+function nearRepairStation(ui: UI): boolean { return g_stationNear(ui, 'anvil') || g_stationNear(ui, 'workbench'); }
+function nearChest(ui: UI): boolean {
+  const g = ui.game, p = g.state.player;
+  for (const s of g.structs.values()) if (s.data.type === 'storage_chest' && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5) return true;
+  return false;
+}
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+}
 
 function bagPanel(ui: UI): string {
-  const g = ui.game, inv = g.state.inv;
-  const order: Record<string, number> = { tool: 0, weapon: 1, armor: 2, food: 3, sphere: 4, block: 5, resource: 6, misc: 7 };
-  const ids = Object.keys(inv).filter(id => (inv[id] || 0) > 0).sort((a, b) => {
-    const da = ITEMS[a], db = ITEMS[b];
-    return (order[da?.category || 'misc'] ?? 9) - (order[db?.category || 'misc'] ?? 9) || (da?.name || a).localeCompare(db?.name || b);
-  });
-  const pages = Math.max(1, Math.ceil(ids.length / BAG_SLOTS));
+  const g = ui.game, st = g.state, inv = st.inv;
+  const ids = bagIds(ui);
+  const slots = bagSlotsFor(st.bagTier || 1);
+  const tierIdx = Math.max(0, Math.min(2, (st.bagTier || 1) - 1));
+  const pages = Math.max(1, Math.ceil(ids.length / slots));
   const page = Math.max(0, Math.min(ui.bagPage, pages - 1));
   ui.bagPage = page;
-  if (ui.bagSel && (inv[ui.bagSel] || 0) <= 0) ui.bagSel = null;
-  const shown = ids.slice(page * BAG_SLOTS, page * BAG_SLOTS + BAG_SLOTS);
+  if (ui.bagSel && ((inv[ui.bagSel] || 0) <= 0 || !ITEMS[ui.bagSel])) ui.bagSel = null;
+  const shown = ids.slice(page * slots, page * slots + slots);
   const totalItems = Object.values(inv).reduce((a, n) => a + (n > 0 ? n : 0), 0);
-  const usedSlots = shown.length;
-  const cells = Array.from({ length: BAG_SLOTS }, (_, i) => {
+  const totalKinds = Object.keys(inv).filter(id => (inv[id] || 0) > 0).length;
+  const cells = Array.from({ length: slots }, (_, i) => {
     const id = shown[i];
     const def = id ? ITEMS[id] : null;
     if (!id || !def) {
@@ -606,47 +645,188 @@ function bagPanel(ui: UI): string {
     const n = inv[id] || 0;
     const dur = def.tool ? g.durabilityOf(id) : 0;
     const durPct = def.tool ? (dur / def.tool.durability) * 100 : 0;
-    return `<button class="bag-slot ${ui.bagSel === id ? 'sel' : ''}" data-action="bag_slot" data-arg="${id}" title="${esc(def.name)} ×${n}">
-      <span class="bag-num">${i + 1}</span>
+    const rar = itemRarity(id);
+    const isNew = st.newItems.includes(id);
+    return `<button class="bag-slot r${rar} ${ui.bagSel === id ? 'sel' : ''}" data-action="bag_slot" data-arg="${id}" data-drag-item="${id}" data-drop-bag="${id}" draggable="true" title="${esc(def.name)} ×${n} · drag to hotbar or another slot" style="--rar:${RARITY_COLORS[rar]}">
+      <i class="bag-rar"></i>
+      <span class="bag-num">${page * slots + i + 1}</span>
       <span class="bag-count">${n}</span>
+      ${isNew ? '<span class="bag-new">NEW</span>' : ''}
       <span class="bag-ico">${icon(def.shape, def.c1, def.c2)}</span>
       <span class="bag-name">${esc(def.name)}</span>
       ${def.tool ? bar(durPct, durPct < 25 ? 'red' : '') : ''}
     </button>`;
   }).join('');
+
   const selId = ui.bagSel && (inv[ui.bagSel] || 0) > 0 && ITEMS[ui.bagSel] ? ui.bagSel : null;
-  let detail = `<div class="bag-detail empty"><b>Click a slot to see the item</b><small>Each item kind takes one slot. Your bag holds ${BAG_SLOTS} slots per page; use the page arrows if you carry more than ${BAG_SLOTS} kinds of items.</small></div>`;
+  let detail = `<div class="bag-detail empty"><b>Click a slot to see the item</b><small>Each item kind takes one slot. This bag shows ${slots} slots per page; drag slots to the hotbar, use the arrows to page, or upgrade the bag for more slots.</small></div>`;
   if (selId) {
     const def = ITEMS[selId];
     const n = inv[selId] || 0;
     const dur = def.tool ? g.durabilityOf(selId) : 0;
     const durPct = def.tool ? Math.max(0, Math.min(100, (dur / def.tool.durability) * 100)) : 0;
-    const inHotbar = g.state.hotbar.includes(selId);
+    const inHotbar = st.hotbar.includes(selId);
+    const rar = itemRarity(selId);
     const sub = `${CAT_LABEL[def.category] || def.category} · ×${n} in bag${def.stack ? ` · stack max ${def.stack}` : ''}${def.tool ? ` · durability ${dur}/${def.tool.durability}` : ''}${def.armor ? ` · armor ${def.armor}` : ''}${def.food ? ` · +${def.food.hunger} food${def.food.heal ? `, +${def.food.heal} HP` : ''}` : ''}`;
     const useBtn = (def.food || def.armor) ? `<button class="btn tiny gold" data-action="use" data-arg="${selId}">${def.food ? 'Eat' : 'Equip'}</button>` : '';
+
+    // compare with what is equipped / on the hotbar
+    let compare = '';
+    if (def.armor) {
+      const eqId = st.equipment.armor; const eqDef = eqId ? ITEMS[eqId] : null;
+      if (eqDef && eqId !== selId) {
+        const diff = (def.armor || 0) - (eqDef.armor || 0);
+        compare = `Compared with equipped ${eqDef.name}: armor ${diff >= 0 ? '+' : ''}${diff}`;
+      } else if (!eqDef) compare = `No armor equipped. Equipping gives ${def.armor} armor.`;
+    } else if (def.tool) {
+      const curId = st.hotbar.find(h => !!h && h !== selId && ITEMS[h]?.tool?.kind === def.tool!.kind) || null;
+      const curDef = curId ? ITEMS[curId] : null;
+      if (curDef?.tool) {
+        const c = curDef.tool, m = def.tool;
+        const parts: string[] = [];
+        if (m.damage !== c.damage) parts.push(`damage ${m.damage - c.damage >= 0 ? '+' : ''}${m.damage - c.damage}`);
+        if (m.speed !== c.speed) parts.push(`speed ${m.speed - c.speed >= 0 ? '+' : ''}${(m.speed - c.speed).toFixed(1)}`);
+        if (m.tier !== c.tier) parts.push(`tier ${m.tier - c.tier >= 0 ? '+' : ''}${m.tier - c.tier}`);
+        if (m.durability !== c.durability) parts.push(`durability ${m.durability - c.durability >= 0 ? '+' : ''}${m.durability - c.durability}`);
+        if (parts.length) compare = `Compared with hotbar ${curDef.name}: ${parts.join(', ')}`;
+      }
+    }
+
+    // recipes that use this item
+    const used = RECIPES.filter(r => r.cost.some(c => c.item === selId || ((c.item === 'anywood' || c.item === 'wood') && isLogItem(selId))));
+    const usedHtml = used.length
+      ? `<div class="bag-used">${used.slice(0, 8).map(r => {
+        const out = ITEMS[r.out.item]; if (!out) return '';
+        const c = r.cost.find(x => x.item === selId || ((x.item === 'anywood' || x.item === 'wood') && isLogItem(selId)));
+        return `<button class="used-chip" data-action="bag_slot" data-arg="${r.out.item}" title="Used in ${esc(STATION_NAME[r.station] || r.station)}" ${(inv[r.out.item] || 0) <= 0 ? 'disabled' : ''}>${icon(out.shape, out.c1, out.c2, 'mini')}<span>${esc(out.name)}${c ? ` ×${c.count}` : ''}</span></button>`;
+      }).join('')}${used.length > 8 ? `<span class="muted small">+${used.length - 8} more recipes</span>` : ''}</div>`
+      : '<div class="muted small">Not used in any recipe.</div>';
+
+    // repair box for damaged tools
+    let repairHtml = '';
+    if (def.tool) {
+      const rcost = repairCostFor(selId) || [];
+      const nearOk = nearRepairStation(ui);
+      const costOk = parseCost(rcost, inv).ok;
+      const damaged = dur < def.tool.durability;
+      repairHtml = `<div class="bag-extra"><b>Repair</b><small>${damaged ? `${dur}/${def.tool.durability} durability` : 'Full durability ✓'} · ${nearOk ? 'Anvil/Workbench nearby ✓' : 'Stand near an Anvil or Workbench'}</small><div class="cost-row">${costChips(rcost, inv, true)}</div><button class="btn tiny ${damaged && nearOk && costOk ? 'gold' : 'ghost'}" data-action="repair" data-arg="${selId}" ${damaged && nearOk && costOk ? '' : 'disabled'}>Repair</button></div>`;
+    }
+
+    // split / drop and trash confirm rows
+    let splitHtml = '';
+    if (ui.trashPending === selId) {
+      const q = Math.max(1, Math.min(n, ui.trashQty || n));
+      splitHtml = `<div class="bag-split danger"><b>Discard ${q} ${esc(def.name)} permanently?</b><small class="muted">This cannot be undone.</small><button class="btn tiny danger" data-action="trash_confirm">Yes, discard ${q}</button><button class="btn tiny ghost" data-action="trash_cancel">Cancel</button></div>`;
+    } else if (ui.splitId === selId) {
+      splitHtml = `<div class="bag-split"><label>Amount <input id="split-qty" type="number" min="1" max="${n}" value="${Math.max(1, Math.min(n, ui.splitQty))}" /></label><button class="btn tiny cyan" data-action="split_drop">Drop on ground</button><button class="btn tiny danger" data-action="split_trash_ask">Discard…</button><button class="btn tiny ghost" data-action="split_close">Cancel</button><small class="muted">Pick 1 to ${n}. Dropped items become a loot bag that you can pick up again.</small></div>`;
+    }
+
+    const chestBtn = nearChest(ui) ? `<button class="btn tiny cyan" data-action="bag_deposit" data-arg="${selId}">Store stack in chest</button>` : '';
     detail = `<div class="bag-detail">
-      <span class="bag-detail-ico">${icon(def.shape, def.c1, def.c2)}</span>
+      <span class="bag-detail-ico r${rar}" style="--rar:${RARITY_COLORS[rar]}">${icon(def.shape, def.c1, def.c2)}</span>
       <div class="bag-detail-mid">
-        <b>${esc(def.name)} <span class="pill">${n} in bag</span></b>
+        <b>${esc(def.name)} <span class="pill">${n} in bag</span> <span class="pill" style="color:${RARITY_COLORS[rar]}">${RARITY_NAMES[rar]}</span></b>
         <small>${esc(sub)}</small>
         <p>${esc(def.desc || 'No description.')}</p>
+        ${compare ? `<small class="bag-compare">${esc(compare)}</small>` : ''}
         ${def.tool ? bar(durPct, durPct < 25 ? 'red' : '') : ''}
+        <div class="bag-used-wrap"><small class="muted">Used in</small>${usedHtml}</div>
       </div>
       <div class="bag-actions">
         <button class="btn tiny ${inHotbar ? 'ghost' : 'cyan'}" data-action="select" data-arg="${selId}">${inHotbar ? 'On hotbar · Select' : 'Add to hotbar'}</button>
         ${useBtn}
+        <button class="btn tiny" data-action="split_ask" data-arg="${selId}">Split / Drop</button>
+        ${chestBtn}
+        <button class="btn tiny danger" data-action="trash_ask" data-arg="${selId}">Trash</button>
       </div>
+      ${repairHtml}${splitHtml}
     </div>`;
   }
+
   const pager = pages > 1 ? `<div class="bag-pager">
       <button class="btn tiny" data-action="bag_page" data-arg="-1" ${page <= 0 ? 'disabled' : ''}>◀ Prev</button>
       <span>Page ${page + 1} of ${pages}</span>
       <button class="btn tiny" data-action="bag_page" data-arg="1" ${page >= pages - 1 ? 'disabled' : ''}>Next ▶</button>
     </div>` : '';
-  return `<div class="stat-strip"><span><b>${usedSlots}/${BAG_SLOTS}</b> slots filled on this page</span><span><b>${ids.length}</b> item kinds</span><span><b>${totalItems}</b> items in bag</span>${pages > 1 ? `<span><b>Page ${page + 1}/${pages}</b></span>` : ''}</div>
-    <div class="bag-grid" role="group" aria-label="20-slot inventory bag">${cells}</div>
+
+  const tools = `<div class="bag-tools">
+      <input id="bag-search" class="search" type="search" placeholder="Search items…" value="${esc(ui.bagSearch)}" autocomplete="off" />
+      <div class="filter-row wrap">${BAG_FILTERS.map(([k, l]) => `<button class="chip ${ui.bagFilter === k ? 'on' : ''}" data-action="bag_filter" data-arg="${k}">${l}</button>`).join('')}</div>
+      <div class="filter-row wrap bag-sort"><span class="muted small">Sort</span>${BAG_SORTS.map(([k, l]) => `<button class="chip ${ui.bagSort === k ? 'on' : ''}" data-action="bag_sort" data-arg="${k}">${l}</button>`).join('')}</div>
+    </div>`;
+
+  const curTier = bagTierDef(st.bagTier || 1);
+  const nextTier = BAG_TIERS.find(t => t.tier === curTier.tier + 1);
+  let upgradeHtml = '';
+  if (nextTier) {
+    const ok = parseCost(nextTier.cost, inv).ok;
+    upgradeHtml = `<div class="bag-upgrade"><div><b>Upgrade bag: ${esc(nextTier.name)}</b><small>${curTier.slots} → ${nextTier.slots} slots per page · keeps every item</small></div><div class="cost-row">${costChips(nextTier.cost, inv, true)}</div><button class="btn tiny ${ok ? 'gold' : 'ghost'}" data-action="bag_upgrade" ${ok ? '' : 'disabled'}>${ok ? 'Upgrade bag' : 'Missing materials'}</button></div>`;
+  } else upgradeHtml = `<div class="bag-upgrade maxed"><b>${esc(curTier.name)} · ${curTier.slots} slots per page — maximum tier</b><small>Every item kind stays in your bag; extra kinds page over automatically.</small></div>`;
+
+  const log = ui.lootLog.slice(-9).reverse();
+  const logHtml = `<div class="loot-log-wrap"><div class="loot-log-head"><h4 class="sec-title">Recent loot <small>${RARITY_NAMES.map((n, i) => `<span style="color:${RARITY_COLORS[i]}">${n}</span>`).join(' · ')}</small></h4>${log.length ? '<button class="btn tiny ghost" data-action="log_clear">Clear</button>' : ''}</div><div class="loot-log">${log.length ? log.map(e => `<span class="loot-log-row" style="color:${RARITY_COLORS[e.rarity] || '#dbeefb'}">${esc(e.text)}</span>`).join('') : '<span class="muted small">No loot yet. Search a cache, defeat enemies or collect a loot bag.</span>'}</div></div>`;
+
+  const noMatch = !ids.length && (ui.bagSearch.trim() || ui.bagFilter !== 'all');
+  return `<div class="stat-strip"><span><b>${shown.length}/${slots}</b> slots filled on this page</span><span><b>${noMatch ? `${ids.length}/${totalKinds}` : totalKinds}</b> item kinds${noMatch ? ' shown' : ''}</span><span><b>${totalItems}</b> items in bag</span><span><b>${esc(curTier.name)}</b> ${slots} slots · page ${page + 1}/${pages}</span></div>
+    ${tools}
+    ${noMatch ? `<div class="empty small">No items match your search or filter.</div>` : ''}
+    <div class="bag-grid t${tierIdx + 1}" role="group" aria-label="Inventory bag, ${slots} slots per page">${cells}</div>
     ${pager}
-    ${detail}`;
+    ${detail}
+    ${upgradeHtml}
+    <div class="trash-drop" data-drop-trash><span>Drag an item here to discard it</span></div>
+    ${logHtml}`;
+}
+
+function lootPanel(ui: UI): string {
+  const g = ui.game, st = g.state, src = ui.lootSource, id = ui.activeLootId || '';
+  let items: Record<string, number> | null = null; let title = ''; let sub = '';
+  if (src === 'cache') {
+    const s = st.structures.find(x => x.id === id);
+    if (s) { items = s.loot || {}; title = `Cache · Tier ${s.tier || 1}`; sub = 'Take what fits. Items you leave stay in the cache until you take them or free a stack.'; }
+  } else {
+    const b = st.groundLoot.find(x => x.id === id);
+    if (b) { items = b.items; title = b.death ? 'Death Bag' : 'Loot Bag'; sub = b.death ? `Hard mode death bag · fades in ${fmtTime((b.expireAt || 0) - st.worldTime)} · walk over it or take items here.` : 'Items that did not fit earlier. Walk over the bag or take them here.'; }
+  }
+  const ids = items ? Object.keys(items).filter(k => (items![k] || 0) > 0 && ITEMS[k]) : [];
+  if (!items || !ids.length) return `<div class="empty big"><b>This ${src === 'cache' ? 'cache' : 'loot bag'} is empty.</b><p>Nothing left to take here.</p><button class="btn small ghost" data-ui-close>Close</button></div>`;
+  ids.sort((a, b) => itemRarity(b) - itemRarity(a) || itemValue(b) * items![b] - itemValue(a) * items![a]);
+  const rows = ids.map(k => {
+    const d = ITEMS[k], n = items![k], r = itemRarity(k), have = st.inv[k] || 0;
+    const space = Math.max(0, d.stack - have);
+    const full = space <= 0;
+    return `<div class="loot-row" style="--rar:${RARITY_COLORS[r]}">
+      <span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span>
+      <div class="loot-mid"><b>${esc(d.name)} <i style="color:${RARITY_COLORS[r]}">${RARITY_NAMES[r]}</i></b><small>You have ${have} / ${d.stack}${full ? ' · stack full' : ''}</small></div>
+      <span class="loot-count">×${n}</span>
+      <button class="btn tiny ${full ? 'ghost' : 'primary'}" data-action="loot_take" data-arg="${id}|${k}" ${full ? 'disabled' : ''}>Take</button>
+    </div>`;
+  }).join('');
+  return `<div class="loot-hero"><div><b>${esc(title)}</b><small>${esc(sub)}</small></div><button class="btn small gold" data-action="loot_take_all" data-arg="${id}">Take all that fits</button></div>
+    <div class="loot-list">${rows}</div>`;
+}
+
+function chestPanel(ui: UI): string {
+  const g = ui.game, st = g.state;
+  const s = st.structures.find(x => x.id === ui.activeChestId && x.type === 'storage_chest');
+  if (!s) return `<div class="empty">This chest is gone.</div>`;
+  s.stock ||= {};
+  const stock = Object.entries(s.stock).filter(([k, n]) => n > 0 && ITEMS[k]).sort((a, b) => itemRarity(b[0]) - itemRarity(a[0]) || b[1] - a[1]);
+  const bagIdsSorted = Object.keys(st.inv).filter(k => (st.inv[k] || 0) > 0 && ITEMS[k]).sort((a, b) => (BAG_ORDER[ITEMS[a].category] ?? 9) - (BAG_ORDER[ITEMS[b].category] ?? 9) || ITEMS[a].name.localeCompare(ITEMS[b].name));
+  const chestTotal = stock.reduce((a, [, n]) => a + n, 0);
+  const takeRows = stock.length ? stock.map(([k, n]) => {
+    const d = ITEMS[k], r = itemRarity(k), space = Math.max(0, d.stack - (st.inv[k] || 0));
+    return `<div class="loot-row" style="--rar:${RARITY_COLORS[r]}"><span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span><div class="loot-mid"><b>${esc(d.name)}</b><small>${space > 0 ? `Take up to ${Math.min(space, n)}` : 'Bag stack full'}</small></div><span class="loot-count">×${n}</span><button class="btn tiny ${space > 0 ? 'primary' : 'ghost'}" data-action="chest_take" data-arg="${s.id}|${k}" ${space > 0 ? '' : 'disabled'}>Take</button></div>`;
+  }).join('') : '<div class="empty small">The chest is empty. Store items from your bag below.</div>';
+  const storeRows = bagIdsSorted.length ? bagIdsSorted.map(k => {
+    const d = ITEMS[k], n = st.inv[k] || 0;
+    return `<div class="loot-row"><span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span><div class="loot-mid"><b>${esc(d.name)} ×${n}</b><small>${CAT_LABEL[d.category] || d.category}</small></div><button class="btn tiny" data-action="chest_store" data-arg="${s.id}|${k}|all">Store stack</button></div>`;
+  }).join('') : '<div class="empty small">Your bag is empty.</div>';
+  return `<div class="loot-hero"><div><b>Storage Chest</b><small>${stock.length} stacks · ${chestTotal} items stored. Press E on the chest to open it. If the chest breaks, its contents drop as a loot bag.</small></div><div class="bag-actions"><button class="btn small gold" data-action="chest_take_all" data-arg="${s.id}" ${stock.length ? '' : 'disabled'}>Take all</button><button class="btn small cyan" data-action="chest_store_materials" data-arg="${s.id}">Store all materials</button></div></div>
+    <h4 class="sec-title">In the chest <small>Take up to your stack limit; extra items stay in the chest.</small></h4>
+    <div class="loot-list">${takeRows}</div>
+    <h4 class="sec-title">Your bag <small>Store a whole stack per click, or store every resource and block at once.</small></h4>
+    <div class="loot-list">${storeRows}</div>`;
 }
 
 function inventoryPanel(ui: UI): string {
@@ -751,7 +931,7 @@ function pausePanel(ui: UI): string {
 }
 
 function settingsPanel(ui: UI): string {
-  const s = ui.game.state?.settings || { quality: 'medium', sound: true, sensitivity: 1, invertY: false };
+  const s = ui.game.state?.settings || { quality: 'medium', sound: true, sensitivity: 1, invertY: false, deathBag: false };
   const qbtn = (['low', 'medium', 'high'] as const).map(q => `<button class="seg-btn ${s.quality === q ? 'on' : ''}" data-action="quality" data-arg="${q}">${q === 'low' ? 'Low · Phones' : q === 'medium' ? 'Medium' : 'High · PC'}</button>`).join('');
   return `<div class="settings-grid">
       <div class="set-row"><div><b>Graphics quality</b><small>Low: ${QUALITY_SETTINGS.low.radius * 16}m view, no shadows · Medium: ${QUALITY_SETTINGS.medium.radius * 16}m, soft shadows · High: ${QUALITY_SETTINGS.high.radius * 16}m, sharp shadows</small></div>
@@ -759,6 +939,7 @@ function settingsPanel(ui: UI): string {
       <div class="set-row"><div><b>Sound</b><small>Synthesized music, wind and effects</small></div><button class="btn small ${s.sound ? 'primary' : 'ghost'}" data-action="sound">${s.sound ? 'On' : 'Off'}</button></div>
       <div class="set-row"><div><b>Look sensitivity</b><small>Camera speed for mouse and touch</small></div><div class="slider-wrap"><input type="range" min="0.4" max="2.4" step="0.1" value="${s.sensitivity || 1}" data-slider="sens" /><span id="sens-val">${(+s.sensitivity || 1).toFixed(1)}×</span></div></div>
       <div class="set-row"><div><b>Invert Y</b><small>Flip vertical camera look</small></div><button class="btn small ${s.invertY ? 'primary' : 'ghost'}" data-action="invertY">${s.invertY ? 'On' : 'Off'}</button></div>
+      <div class="set-row"><div><b>Death bag (hard mode)</b><small>When you die, half of each pack stack drops in a pink death bag at the spot where you fell. Walk back within about 10 minutes to recover it. Off by default: respawn keeps your whole pack.</small></div><button class="btn small ${s.deathBag ? 'danger' : 'ghost'}" data-action="deathbag">${s.deathBag ? 'On · hard mode' : 'Off'}</button></div>
     </div>
     <div class="panel-foot"><button class="btn primary" data-action="settings_back">Back</button></div>`;
 }
@@ -783,7 +964,8 @@ function helpPanel(_ui: UI): string {
       <li><kbd>JUMP / DODGE / RUN</kbd><span>Jump, dodge roll, toggle sprint</span></li>
     </ul></section>
     <section><h4>How to survive and thrive</h4><ol class="steps">
-      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Click <b>BAG</b> on the HUD to open your 20-slot bag and click any slot to see what you carry. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
+      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
+      <li><b>Bag and looting:</b> click <b>BAG</b> on the HUD to open your bag. It starts at 20 slots per page and upgrades to 30 and 40 slots with materials (Trail Bag → Woven Satchel → Expedition Pack); extra item kinds page over and nothing is ever lost. Search, filter (Gear, Food, Blocks, Materials, Other) and sort by Type, Name, Value or Custom. Click a slot to see rarity, what it is used in, a stat comparison with the same tool on your hotbar, and Repair for tools near an Anvil or Workbench. Drag slots to the hotbar, drag one slot onto another to reorder in Custom sort, or drag to the discard zone. Use Split / Drop to drop part of a stack as a loot bag, and Trash to discard with a confirm. When a stack is full, extra loot drops as a glowing loot bag instead of vanishing. Press E on a cache to open its loot window (Take or Take all that fits); leftovers stay in the cache. Ground loot bags collect automatically when you walk near them, or press E to open the bag. Build a <b>Storage Chest</b> (BUILD → Storage) to store stacks or all materials; press E to open it. NEW dots mark items you have not inspected yet, pickup colors show rarity (Common, Uncommon, Rare, Epic, Legendary), and Recent loot at the bottom of the bag keeps a short history. Food and spheres refill their hotbar slot from your bag when a stack runs out, and a broken tool swaps to the best spare of the same kind. Turn on <b>Death bag (hard mode)</b> in Settings to drop half of each stack in a pink recoverable death bag when you die.</li>
       <li><b>Mine deeper:</b> stone opens copper, iron, silver, gold and platinum at depth. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
       <li><b>Catch Pals:</b> weaken a wild Pal, then throw a sphere. Fire Pals live in the desert and Cinderpeak, Ice Pals in the tundra, Water Pals on coasts, Electric Pals in highlands and jungle, Dark Pals in swamps.</li>
       <li><b>Build a base:</b> place a Palbox. Deploy Pals to work there. Build a Logging Station, Mining Station, Farm Plot, Furnace, Sawmill, Generator and Warehouse. Workers walk to each station and produce goods into base storage.</li>
@@ -818,7 +1000,15 @@ function helpPanel(_ui: UI): string {
 /** Returns the title and body for the currently open panel. */
 export function renderPanelContent(ui: UI): { title: string; sub: string; body: string } {
   switch (ui.panel) {
-    case 'bag': return { title: 'Inventory Bag', sub: '20 slots · click a slot to see what you have', body: bagPanel(ui) };
+    case 'bag': {
+      const slots = bagSlotsFor(ui.game.state.bagTier || 1);
+      return { title: 'Inventory Bag', sub: `${slots} slots per page · search, sort, split, repair and upgrade`, body: bagPanel(ui) };
+    }
+    case 'loot': {
+      const isDeath = ui.lootSource === 'bag' && ui.game.state.groundLoot.find(b => b.id === ui.activeLootId)?.death;
+      return { title: isDeath ? 'Death Bag' : ui.lootSource === 'bag' ? 'Loot Bag' : 'Cache Loot', sub: 'Take items from the loot list — what does not fit stays here', body: lootPanel(ui) };
+    }
+    case 'chest': return { title: 'Storage Chest', sub: 'Deposit stacks and materials, or take them back to your bag', body: chestPanel(ui) };
     case 'inventory': return { title: 'Pack & Crafting', sub: 'Select hotbar items, craft tools and manage equipment', body: inventoryPanel(ui) };
     case 'build': return { title: 'Build', sub: 'Blocks, furniture, production, Pal facilities and defenses', body: buildPanel(ui) };
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };

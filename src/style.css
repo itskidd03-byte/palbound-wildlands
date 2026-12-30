@@ -288,6 +288,10 @@ svg.mini { width: 15px; height: 15px; vertical-align: middle; flex: none; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); animation: slideIn 0.22s ease; transition: opacity 0.35s ease, transform 0.35s ease;
 }
 .pickup.out { opacity: 0; transform: translateX(16px); }
+.pickup.r1 { border-left-color: #8be8a8; color: #dcffe9; }
+.pickup.r2 { border-left-color: #73c4ff; color: #d8f0ff; }
+.pickup.r3 { border-left-color: #ffbf5c; color: #fff0d3; }
+.pickup.r4 { border-left-color: #ff7ad9; color: #ffe2f8; box-shadow: 0 4px 14px rgba(255, 122, 217, 0.35); }
 .toasts {
   position: absolute; top: 104px; left: 50%; transform: translateX(-50%); z-index: 55;
   width: min(560px, 92vw); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
@@ -537,7 +541,66 @@ select:focus, .search:focus, .rename:focus { border-color: rgba(95, 227, 255, 0.
 .bag-detail-mid small { font-size: 10px; font-weight: 700; color: var(--muted); }
 .bag-detail-mid p { margin: 3px 0 0; font-size: 11px; font-weight: 700; line-height: 1.4; color: #c2dcec; }
 .bag-detail-mid .mini-bar { margin-top: 4px; }
-.bag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bag-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bag-grid.t2 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.bag-grid.t3 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.bag-grid.t2 .bag-slot, .bag-grid.t3 .bag-slot { height: 72px; padding: 12px 3px 4px; border-radius: 12px; }
+.bag-grid.t2 .bag-ico, .bag-grid.t3 .bag-ico { width: 28px; height: 28px; }
+.bag-grid.t2 .bag-ico svg, .bag-grid.t3 .bag-ico svg { width: 26px; height: 26px; }
+.bag-grid.t2 .bag-name, .bag-grid.t3 .bag-name { font-size: 8.5px; }
+.bag-grid.t2 .bag-plus, .bag-grid.t3 .bag-plus { font-size: 18px; }
+.bag-rar { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--rar, var(--line)); opacity: 0.88; }
+.bag-new { position: absolute; top: 15px; left: 4px; padding: 0 4px; border-radius: 5px; background: #ffcf5c; color: #2a1b02; font-size: 7px; font-weight: 900; letter-spacing: 0.04em; }
+.bag-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 9px; }
+.bag-tools .filter-row { margin-bottom: 0; gap: 4px; }
+.bag-tools .search { flex: 1 1 170px; width: auto; min-width: 130px; }
+.bag-sort { flex: 1 1 auto; }
+.bag-sort .small { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.bag-detail-ico.r1, .bag-detail-ico.r2, .bag-detail-ico.r3, .bag-detail-ico.r4 { box-shadow: inset 0 0 0 1px var(--rar); }
+.bag-compare { color: #d8f2ff !important; font-weight: 800 !important; }
+.bag-used-wrap { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.bag-used { display: flex; flex-wrap: wrap; gap: 4px; }
+.used-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: #dff2ff; font-size: 9px; font-weight: 800; }
+.used-chip:disabled { opacity: 0.65; }
+.used-chip .ico.mini { width: 15px; height: 15px; }
+.bag-extra { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; padding-top: 7px; border-top: 1px dashed rgba(140, 205, 235, 0.18); }
+.bag-extra b { font-size: 11px; font-weight: 900; color: #dff3ff; }
+.bag-extra small { font-size: 10px; font-weight: 700; color: var(--muted); }
+.bag-extra .cost-row { margin: 0; }
+.bag-split { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 9px; border-radius: 11px; background: rgba(5, 15, 25, 0.55); border: 1px solid var(--line); }
+.bag-split.danger { border-color: rgba(255, 100, 120, 0.5); background: rgba(255, 90, 110, 0.08); }
+.bag-split b { font-size: 11.5px; font-weight: 900; color: #ffd7dc; }
+.bag-split label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; color: #d8eefb; }
+.bag-split input { width: 66px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: rgba(5, 15, 25, 0.85); color: #fff; font: inherit; font-weight: 800; text-align: center; }
+.bag-upgrade { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; margin-top: 9px; padding: 8px 10px; border-radius: 12px; background: rgba(5, 15, 25, 0.55); border: 1px solid var(--line); }
+.bag-upgrade > div:first-child { flex: 1 1 190px; display: flex; flex-direction: column; gap: 1px; }
+.bag-upgrade b { font-size: 12px; font-weight: 900; color: #f2faff; }
+.bag-upgrade small { font-size: 10px; font-weight: 700; color: var(--muted); }
+.bag-upgrade.maxed { border-color: rgba(255, 207, 92, 0.35); background: rgba(255, 207, 92, 0.05); }
+.bag-upgrade .cost-row { margin: 0; }
+.trash-drop { margin-top: 9px; padding: 8px 10px; border-radius: 11px; border: 1px dashed rgba(255, 110, 130, 0.4); background: rgba(255, 90, 110, 0.05); text-align: center; font-size: 10px; font-weight: 800; color: #ffb5c0; }
+.trash-drop.drag-over { background: rgba(255, 90, 110, 0.22); border-color: #ff6f83; color: #fff; }
+.loot-log-wrap { margin-top: 10px; }
+.loot-log-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.loot-log-head .sec-title { margin-bottom: 4px; }
+.loot-log { display: flex; flex-direction: column; gap: 3px; max-height: 118px; overflow-y: auto; padding: 6px 8px; border-radius: 10px; background: rgba(5, 15, 25, 0.45); border: 1px solid var(--line); }
+.loot-log-row { font-size: 10.5px; font-weight: 800; }
+.loot-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 9px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(150deg, rgba(95, 227, 255, 0.1), rgba(255, 255, 255, 0.025)); border: 1px solid rgba(95, 227, 255, 0.25); }
+.loot-hero > div:first-child { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; }
+.loot-hero b { font-size: 14px; font-weight: 900; color: #fff; }
+.loot-hero small { font-size: 10.5px; font-weight: 700; line-height: 1.4; color: var(--muted); }
+.loot-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.loot-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 11px; background: rgba(12, 24, 36, 0.62); border: 1px solid var(--line); border-left: 3px solid var(--rar, var(--line)); }
+.loot-ico { width: 34px; height: 34px; flex: none; display: grid; place-items: center; }
+.loot-ico svg { width: 32px; height: 32px; }
+.loot-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.loot-mid b { font-size: 12px; font-weight: 900; color: #f2faff; }
+.loot-mid b i { margin-left: 4px; font-style: normal; font-size: 9px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; }
+.loot-mid small { font-size: 10px; font-weight: 700; color: var(--muted); }
+.loot-count { flex: none; font-size: 12px; font-weight: 900; color: #dff2ff; }
+.dragging { opacity: 0.45; }
+.slot.drag-over, .bag-slot.drag-over { border-color: var(--gold) !important; box-shadow: 0 0 0 2px rgba(255, 207, 92, 0.45) !important; }
+.item-new { position: absolute; top: 27px; left: 36px; padding: 0 4px; border-radius: 4px; background: #ffcf5c; color: #2a1b02; font-size: 7px; font-weight: 900; letter-spacing: 0.04em; }
 
 /* recipes */
 .craft-near { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 800; color: var(--muted); }
@@ -757,6 +820,13 @@ select:focus, .search:focus, .rename:focus { border-color: rgba(95, 227, 255, 0.
   .item-grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
   .build-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   .struct-job { display: none; }
+  .bag-grid.t2, .bag-grid.t3 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .bag-grid.t2 .bag-slot, .bag-grid.t3 .bag-slot { height: 76px; }
+  .bag-grid.t2 .bag-ico, .bag-grid.t3 .bag-ico { width: 32px; height: 32px; }
+  .bag-grid.t2 .bag-ico svg, .bag-grid.t3 .bag-ico svg { width: 30px; height: 30px; }
+  .bag-grid.t2 .bag-name, .bag-grid.t3 .bag-name { font-size: 9px; }
+  .bag-tools .search { flex: 1 1 100%; }
+  .loot-log { max-height: 90px; }
 }
 @media (max-height: 520px) {
   .hud-tl { width: min(240px, 40vw); gap: 5px; }

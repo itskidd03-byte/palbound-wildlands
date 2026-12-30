@@ -386,7 +386,7 @@ export interface StructureDef {
   shape: IconShape; c1: string; c2: string;
   work?: Job[]; radius?: number; height?: number; station?: StationType; cycle?: number; inputs?: Cost[]; outputs?: { item: string; count: number }[];
 }
-export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Automation' | 'Mining' | 'Defense';
+export type BuildCategory = 'Wood' | 'Stone' | 'Earth' | 'Brick' | 'Metal' | 'Advanced' | 'Glass' | 'Decoration' | 'Production' | 'Pal' | 'Farming' | 'Automation' | 'Mining' | 'Defense' | 'Storage';
 
 const sdef = (type: string, name: string, cat: BuildCategory, cost: Cost[], shape: IconShape, c1: string, c2: string, desc: string, extra: Partial<StructureDef> = {}): StructureDef => ({ type, name, cat, cost, shape, c1, c2, desc, ...extra });
 
@@ -410,6 +410,7 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('logging_station', 'Logging Station', 'Automation', [W(8), { item: 'stone', count: 4 }], 'log', '#8a5a32', '#6b9d3f', 'Pals with Lumbering chop logs into base storage.', { work: ['lumbering'], cycle: 7 }),
   sdef('generator', 'Pal Generator', 'Automation', [{ item: 'copper_ingot', count: 6 }, { item: 'iron_ingot', count: 2 }, W(4)], 'bolt', '#f0c63f', '#67d9ff', 'Electric Pals generate power, boosting nearby production.', { work: ['generating'], cycle: 8 }),
   sdef('cooler', 'Preservation Cooler', 'Automation', [{ item: 'iron_ingot', count: 3 }, { item: 'ice_shard', count: 2 }, W(4)], 'drop', '#79d9f2', '#e4fbff', 'Ice Pals keep food fresh and gather ice shards.', { work: ['cooling'], cycle: 12 }),
+  sdef('storage_chest', 'Storage Chest', 'Storage', [W(6), { item: 'planks', count: 4 }], 'chest', '#b9884f', '#f0c66a', 'A personal chest for your pack. Build it anywhere and press E to open it. Store stacks, deposit all materials, or take everything back out.', {}),
   sdef('warehouse', 'Warehouse', 'Automation', [W(10), { item: 'planks', count: 8 }, { item: 'stone', count: 6 }], 'chest', '#b9884f', '#dfb16b', 'Increases base storage and lets Handiwork Pals boost efficiency. Adds +40 storage to every mine in the base.', { work: ['handiwork', 'transporting'] }),
   sdef('wood_logging_camp', 'Wood Logging Camp', 'Mining', [W(12), { item: 'stone', count: 6 }, { item: 'planks', count: 4 }], 'log', '#8a5a32', '#6b9d3f', 'Surface logging camp. Pals harvest timber and deliver wood to base storage. Build inside Palbox territory, preferably near trees. Earth and Handiwork Pals speed it up.', { work: ['lumbering', 'handiwork'], cycle: 6 }),
   sdef('stone_quarry', 'Stone Quarry', 'Mining', [W(10), { item: 'stone', count: 14 }, { item: 'copper_ingot', count: 2 }], 'rock', '#8b9199', '#d9b382', 'Surface quarry. Pals extract stone, gravel and limestone without a deposit. Build inside Palbox territory.', { work: ['mining', 'handiwork'], cycle: 7 }),
@@ -434,7 +435,7 @@ export const STRUCTURE_LIST: StructureDef[] = [
 ];
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
-export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Automation', 'Mining', 'Defense'];
+export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Stone', 'Earth', 'Brick', 'Metal', 'Advanced', 'Glass', 'Decoration', 'Production', 'Pal', 'Farming', 'Automation', 'Mining', 'Defense', 'Storage'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
   ['planks', B.PLANKS, 'Wood', 'Simple wooden planks for shelters and floors.', 'cube', '#b9884f', '#d9aa6a'],
   ['oak_log', B.OAK_LOG, 'Wood', 'A sturdy oak log block.', 'log', '#8a5a32', '#6b9d3f'], ['pine_log', B.PINE_LOG, 'Wood', 'A pine log block.', 'log', '#6e4a32', '#2f6b44'],
@@ -504,6 +505,51 @@ export function payFromMap(cost: Cost[], source: Record<string, number>): boolea
     }
   }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bag, rarity and repair helpers (bag and looting expansion)
+// ---------------------------------------------------------------------------
+export interface BagTierDef { tier: number; name: string; slots: number; cost: Cost[] }
+export const BAG_TIERS: BagTierDef[] = [
+  { tier: 1, name: 'Trail Bag', slots: 20, cost: [] },
+  { tier: 2, name: 'Woven Satchel', slots: 30, cost: [{ item: 'cloth', count: 6 }, { item: 'hide', count: 2 }, { item: 'fiber', count: 8 }] },
+  { tier: 3, name: 'Expedition Pack', slots: 40, cost: [{ item: 'cloth', count: 10 }, { item: 'steel_ingot', count: 2 }, { item: 'pal_alloy', count: 1 }] },
+];
+export function bagTierDef(tier: number): BagTierDef { return BAG_TIERS[Math.max(0, Math.min(BAG_TIERS.length - 1, (tier || 1) - 1))]; }
+export function bagSlotsFor(tier: number): number { return bagTierDef(tier).slots; }
+
+export const RARITY_COLORS = ['#cfe0ec', '#8be8a8', '#73c4ff', '#ffbf5c', '#ff7ad9'];
+export const RARITY_NAMES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
+const RARITY_SETS: Set<string>[] = [
+  new Set<string>(),
+  new Set(['silver_ore', 'silver_ingot', 'iron_ingot', 'iron_ore', 'improved_sphere', 'iron_pickaxe', 'iron_axe', 'iron_shovel', 'iron_sword', 'iron_hammer', 'iron_armor', 'hide_armor', 'bow', 'bandage', 'healing_herb', 'cooked_meat', 'blueprint_smelting']),
+  new Set(['ancient_crystal', 'pal_essence', 'diamond', 'emerald', 'ruby', 'sapphire', 'amethyst', 'platinum_ore', 'platinum_ingot', 'gold_ingot', 'steel_ingot', 'gold_ore', 'advanced_sphere', 'blueprint_alloy', 'blueprint_spheres', 'steel_pickaxe', 'steel_axe', 'steel_sword', 'crossbow']),
+  new Set(['pal_alloy', 'pal_alloy_armor', 'elite_sphere', 'crystal_pickaxe', 'crystal_sword']),
+  new Set(['legendary_ore', 'monster_core', 'colossus_crown', 'legendary_sphere']),
+];
+/** 0 common, 1 uncommon, 2 rare, 3 epic, 4 legendary. */
+export function itemRarity(id: string): number {
+  for (let r = 4; r >= 1; r--) if (RARITY_SETS[r].has(id)) return r;
+  return 0;
+}
+
+/** Materials to repair a damaged tool in the bag. Armor has no durability. */
+export function repairCostFor(id: string): Cost[] | null {
+  const def = ITEMS[id];
+  if (!def?.tool) return null;
+  const p = id.split('_')[0];
+  if (p === 'wooden') return [{ item: 'anywood', count: 1 }];
+  if (p === 'stone') return [{ item: 'stone', count: 1 }];
+  if (p === 'copper') return [{ item: 'copper_ingot', count: 1 }];
+  if (p === 'iron') return [{ item: 'iron_ingot', count: 1 }];
+  if (p === 'steel') return [{ item: 'steel_ingot', count: 1 }];
+  if (p === 'crystal') return [{ item: 'ancient_crystal', count: 1 }];
+  if (p === 'crossbow') return [{ item: 'iron_ingot', count: 1 }];
+  if (id === 'bow') return [{ item: 'fiber', count: 2 }];
+  if (id === 'wooden_hammer') return [{ item: 'anywood', count: 1 }];
+  if (id === 'iron_hammer') return [{ item: 'iron_ingot', count: 1 }];
+  return [{ item: 'stone', count: 1 }];
 }
 
 // ---------------------------------------------------------------------------

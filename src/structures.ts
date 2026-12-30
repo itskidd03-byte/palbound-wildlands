@@ -312,6 +312,17 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       p(root, G.torus, '#69cfe8', 0, 1.25, -0.6, 0.22, 0.22, 0.2);
       break;
     }
+    case 'storage_chest': {
+      p(root, G.box, '#6c6658', 0, 0.09, 0, 1.45, 0.18, 1.05);
+      p(root, G.box, '#8a5a32', 0, 0.48, 0, 1.28, 0.62, 0.9);
+      p(root, G.box, '#b9884f', 0, 0.86, 0, 1.34, 0.22, 0.96, 0.06);
+      p(root, G.box, '#e4b866', 0, 0.5, -0.46, 1.32, 0.13, 0.05);
+      p(root, G.box, '#e4b866', -0.56, 0.48, 0, 0.12, 0.66, 0.94);
+      p(root, G.box, '#e4b866', 0.56, 0.48, 0, 0.12, 0.66, 0.94);
+      p(root, G.box, '#ffd76a', 0, 0.68, -0.49, 0.2, 0.24, 0.06, 0, 0, 0, 'glow');
+      p(root, G.box, '#3b3935', 0, 0.67, -0.53, 0.07, 0.14, 0.04);
+      break;
+    }
     case 'warehouse': {
       p(root, G.box, '#6c6658', 0, 0.14, 0, 2.3, 0.28, 2.0);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) p(root, G.box, WOOD_D, sx * 0.96, 0.95, sz * 0.8, 0.18, 1.65, 0.18);

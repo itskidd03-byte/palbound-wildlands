@@ -1,5 +1,5 @@
 import type { Game } from '../game';
-import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef, WORLD_SIZE } from '../data';
+import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, parseCost, baseLevelDef, WORLD_SIZE, bagSlotsFor } from '../data';
 import { icon } from './icons';
 import { renderPanelContent, esc } from './panels';
 import { clamp } from '../core/rng';
@@ -23,6 +23,18 @@ export class UI {
   invTab: InvTab = 'items';
   bagSel: string | null = null;
   bagPage = 0;
+  bagSort: 'type' | 'name' | 'value' | 'custom' = 'type';
+  bagFilter = 'all';
+  bagSearch = '';
+  splitId: string | null = null;
+  splitQty = 1;
+  trashPending: string | null = null;
+  trashQty = 1;
+  lootSource: 'cache' | 'bag' = 'cache';
+  activeLootId: string | undefined;
+  activeChestId: string | undefined;
+  lootLog: { text: string; rarity: number; at: number }[] = [];
+  private dragPayload = '';
   palTab: PalTab = 'box';
   buildCat = 'All';
   buildSearch = '';
@@ -124,7 +136,7 @@ export class UI {
             <div class="minimap-label"><span id="map-coords">128, 128</span><span>N ↑</span></div>
           </div>
           <div class="quick-row">
-            <button class="hud-btn" data-panel="bag" title="Open your 20-slot inventory bag"><b>BAG</b><small>20</small></button>
+            <button class="hud-btn" data-panel="bag" title="Open your inventory bag"><b>BAG</b><small id="bag-slot-label">20</small></button>
             <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
             <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
             <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
@@ -257,6 +269,72 @@ export class UI {
       } else if (t.matches('[data-slider="sens"]')) {
         this.game.onUiAction('sensitivity', (t as HTMLInputElement).value);
         const v = document.getElementById('sens-val'); if (v) v.textContent = `${(+t.value).toFixed(1)}×`;
+      } else if (t.id === 'bag-search') {
+        this.bagSearch = (t as HTMLInputElement).value;
+        this.bagPage = 0;
+        this.resetScroll = false;
+        this.renderPanel();
+        const inp = document.getElementById('bag-search') as HTMLInputElement | null;
+        if (inp) { inp.focus(); const v = inp.value; try { inp.setSelectionRange(v.length, v.length); } catch { /* ignore */ } }
+      }
+    });
+
+    // Drag and drop: bag slots ↔ hotbar slots, bag reorder, and trash target
+    this.root.addEventListener('dragstart', (e) => {
+      const el = (e.target as HTMLElement | null)?.closest('[data-drag-item],[data-hb]') as HTMLElement | null;
+      if (!el) return;
+      let payload = '';
+      if (el.dataset.dragItem) payload = `bag:${el.dataset.dragItem}`;
+      else if (el.dataset.hb !== undefined && el.dataset.hbItem) payload = `hb:${el.dataset.hb}:${el.dataset.hbItem}`;
+      if (!payload) return;
+      this.dragPayload = payload;
+      try { e.dataTransfer?.setData('text/plain', payload); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; } catch { /* ignore */ }
+      el.classList.add('dragging');
+    });
+    this.root.addEventListener('dragend', (e) => {
+      (e.target as HTMLElement | null)?.classList.remove('dragging');
+      this.sheetEl.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+      this.dragPayload = '';
+    });
+    this.root.addEventListener('dragover', (e) => {
+      const drop = (e.target as HTMLElement | null)?.closest('[data-drop-bag],[data-hb],[data-drop-trash]') as HTMLElement | null;
+      if (!drop || !this.dragPayload) return;
+      if (drop.dataset.dropTrash !== undefined && !this.dragPayload.startsWith('bag:')) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      drop.classList.add('drag-over');
+    });
+    this.root.addEventListener('dragleave', (e) => {
+      (e.target as HTMLElement | null)?.classList?.remove('drag-over');
+    });
+    this.root.addEventListener('drop', (e) => {
+      const drop = (e.target as HTMLElement | null)?.closest('[data-drop-bag],[data-hb],[data-drop-trash]') as HTMLElement | null;
+      if (!drop) return;
+      e.preventDefault();
+      drop.classList.remove('drag-over');
+      const payload = this.dragPayload;
+      this.dragPayload = '';
+      if (!payload) return;
+      const parts = payload.split(':');
+      const kind = parts[0];
+      const g = this.game;
+      if (drop.dataset.dropTrash !== undefined) {
+        if (kind === 'bag' && parts[1]) {
+          this.bagSel = parts[1];
+          this.trashPending = parts[1]; this.trashQty = g.state.inv[parts[1]] || 1; this.splitId = null;
+          this.audioClick(); this.renderPanel();
+        }
+        return;
+      }
+      if (drop.dataset.hb !== undefined) {
+        const slot = Number(drop.dataset.hb);
+        if (kind === 'bag' && parts[1]) g.onUiAction('hotbar_set', `${slot}|${parts[1]}`);
+        else if (kind === 'hb') { const from = Number(parts[1]); if (from !== slot) g.onUiAction('hotbar_swap', `${from}|${slot}`); }
+        return;
+      }
+      if (drop.dataset.dropBag && kind === 'bag' && parts[1]) {
+        const dst = drop.dataset.dropBag;
+        if (dst && dst !== parts[1]) g.onUiAction('bag_move', `${parts[1]}|${dst}`);
       }
     });
 
@@ -300,13 +378,44 @@ export class UI {
         return;
       }
       case 'pause_open': this.openPanel('pause'); return;
+      case 'deathbag': g.onUiAction('deathbag'); this.renderPanel(); return;
       case 'resume': this.closePanel(); return;
       case 'inv_tab': this.invTab = arg as InvTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
-      case 'bag_slot': this.bagSel = arg || null; this.audioClick(); this.renderPanel(); return;
+      case 'bag_slot':
+        this.bagSel = arg || null;
+        if (arg && g.state) g.markSeen(arg);
+        this.splitId = null; this.trashPending = null;
+        this.audioClick(); this.renderPanel();
+        if (arg) (document.querySelector('.bag-detail') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
+        return;
       case 'bag_page': {
         this.bagPage = Math.max(0, this.bagPage + (Number(arg) || 0));
+        this.splitId = null; this.trashPending = null;
         this.audioClick(); this.renderPanel(); return;
       }
+      case 'bag_sort': this.bagSort = arg as typeof this.bagSort; this.bagPage = 0; this.audioClick(); this.renderPanel(); return;
+      case 'bag_filter': this.bagFilter = arg; this.bagPage = 0; this.splitId = null; this.trashPending = null; this.audioClick(); this.renderPanel(); return;
+      case 'split_ask': this.splitId = this.splitId === arg ? null : arg; this.splitQty = Math.max(1, Math.floor((g.state.inv[arg] || 1) / 2)); this.trashPending = null; this.audioClick(); this.renderPanel(); return;
+      case 'split_close': this.splitId = null; this.audioClick(); this.renderPanel(); return;
+      case 'split_drop': {
+        const id = this.splitId; if (!id) return;
+        this.splitId = null; g.onUiAction('drop', `${id}|${this.readQty()}`); return;
+      }
+      case 'split_trash_ask': {
+        const id = this.splitId; if (!id) return;
+        this.trashPending = id; this.trashQty = this.readQty(); this.splitId = null; this.renderPanel(); return;
+      }
+      case 'trash_ask':
+        this.trashPending = arg || null; this.trashQty = arg ? (g.state.inv[arg] || 1) : 1; this.splitId = null;
+        this.audioClick(); this.renderPanel(); return;
+      case 'trash_cancel': this.trashPending = null; this.trashQty = 1; this.audioClick(); this.renderPanel(); return;
+      case 'trash_confirm': {
+        const id = this.trashPending; const qty = this.trashQty;
+        this.trashPending = null; this.trashQty = 1;
+        if (id) g.onUiAction('trash', `${id}|${qty}`);
+        return;
+      }
+      case 'log_clear': this.lootLog = []; this.renderPanel(); return;
       case 'pal_tab': this.palTab = arg as PalTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'build_cat': this.buildCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'codex_filter': this.codexFilter = arg as CodexFilter; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
@@ -336,6 +445,17 @@ export class UI {
   }
 
   private audioClick(): void { this.game.audio.click(); }
+
+  /** Current value of the split quantity input in the bag detail card. */
+  private readQty(): number {
+    const inp = document.getElementById('split-qty') as HTMLInputElement | null;
+    const sel = this.bagSel ? (this.game.state.inv[this.bagSel] || 1) : 1;
+    const n = inp ? parseInt(inp.value, 10) : this.splitQty;
+    return Math.max(1, Math.min(sel, Number.isFinite(n) ? n : 1));
+  }
+
+  /** Called after hotbar changes (auto-refill, quick-swap, drag assign, page open). */
+  refreshHotbar(): void { this.hotbarSig = ''; if (this.game.state) this.updateHotbar(); }
 
   // -------------------------------------------------------------------------
   // Touch controls: look, joystick and hold buttons
@@ -463,12 +583,14 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings') return;
     if (name === 'trade') this.activeTraderId = opts.traderId;
     if (name === 'village') this.activeVillageId = opts.poiId;
     if (name === 'mine') this.activeMineId = opts.mineId;
+    if (name === 'loot') { this.lootSource = opts.lootSource || 'cache'; this.activeLootId = opts.lootId; }
+    if (name === 'chest') this.activeChestId = opts.chestId;
     if (name === 'pals' || name === 'trade' || name === 'mine') this.activeBaseId = opts.baseId ?? this.activeBaseId;
     if (name === 'settings') {
       this.settingsFrom = this.panel && this.panel !== 'settings' ? this.panel : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
@@ -550,10 +672,12 @@ export class UI {
     window.setTimeout(() => { el.classList.add('out'); window.setTimeout(() => el.remove(), 320); }, 4400);
   }
 
-  pickup(text: string): void {
+  pickup(text: string, rarity = 0): void {
     if (!text) return;
+    this.lootLog.push({ text, rarity, at: this.game.state?.worldTime || 0 });
+    if (this.lootLog.length > 24) this.lootLog.splice(0, this.lootLog.length - 24);
     const el = document.createElement('div');
-    el.className = 'pickup';
+    el.className = `pickup r${Math.max(0, Math.min(4, rarity))}`;
     el.textContent = text;
     this.pickupsEl.appendChild(el);
     this.pickupCount++;
@@ -607,6 +731,7 @@ export class UI {
     // ---- vitals ----
     const setW = (id: string, pct: number) => { const el = document.getElementById(id); if (el) el.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`; };
     const setT = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setT('bag-slot-label', String(bagSlotsFor(st.bagTier || 1)));
     setW('hud-hp', (p.hp / Math.max(1, p.maxHp)) * 100);
     setT('hud-hp-text', `${Math.ceil(p.hp)}/${p.maxHp}`);
     setW('hud-sta', p.stamina); setT('hud-sta-text', `${Math.round(p.stamina)}`);
@@ -786,7 +911,7 @@ export class UI {
           <span class="slot-name">${esc(def.name)}</span>
           ${def.tool ? `<i class="slot-dur"><b style="width:${durPct}%;${durPct < 25 ? 'background:#ff6b6b' : ''}"></b></i>` : ''}`;
       } else inner = `<span class="slot-empty">+</span>`;
-      html += `<button class="slot ${sel ? 'sel' : ''} ${has ? '' : 'blank'}" data-action="hotbar" data-arg="${i}" title="${has && def ? esc(def.name) : 'Empty slot'}">
+      html += `<button class="slot ${sel ? 'sel' : ''} ${has ? '' : 'blank'}" data-action="hotbar" data-arg="${i}" data-hb="${i}" data-hb-item="${has && id ? id : ''}" draggable="${has ? 'true' : 'false'}" title="${has && def ? esc(def.name) : 'Empty slot'}">
         <span class="slot-key">${i + 1}</span>${inner}</button>`;
     }
     this.hotbarEl.innerHTML = html;
@@ -837,6 +962,13 @@ export class UI {
       } else if (poi.kind === 'dungeon') {
         ctx.fillStyle = '#b58cff'; ctx.beginPath(); ctx.arc(mx, mz, 1.7, 0, Math.PI * 2); ctx.fill();
       }
+    }
+    // death bags: pink marker so you can walk back to your dropped pack
+    for (const lb of st.groundLoot) {
+      if (!lb.death) continue;
+      const mx = (lb.x / WORLD_SIZE) * S, mz = (lb.z / WORLD_SIZE) * S;
+      ctx.fillStyle = '#ff6ad5'; ctx.strokeStyle = '#2a0b24'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(mx, mz, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     // live event, siege and dungeon markers + edge arrow toward the nearest active marker
     const marks = expansionPois(g);

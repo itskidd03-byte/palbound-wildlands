@@ -16,7 +16,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     selectedSlot: 5,
     equipment: { armor: null },
     durability: {},
-    settings: { quality, sound: true, sensitivity: 1 },
+    settings: { quality, sound: true, sensitivity: 1, deathBag: false },
     craftingUnlocks: [],
     modifications: [],
     placed: [],
@@ -58,12 +58,17 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     tutorialStep: 0,
     tutorialOff: false,
     companionCmd: 'follow',
+    bagTier: 1,
+    bagOrder: [],
+    seenItems: ['basic_sphere', 'berries'],
+    newItems: [],
+    groundLoot: [],
   };
 }
 
 /** Fills in missing fields so old saves keep all progress and load cleanly. */
 export function normalizeState(s: GameState): GameState {
-  s.settings = { ...(s.settings || {}), quality: s.settings?.quality ?? 'medium', sound: s.settings?.sound ?? true, sensitivity: s.settings?.sensitivity ?? 1 };
+  s.settings = { ...(s.settings || {}), quality: s.settings?.quality ?? 'medium', sound: s.settings?.sound ?? true, sensitivity: s.settings?.sensitivity ?? 1, deathBag: !!s.settings?.deathBag };
   s.raid = { ...(s.raid || {}), lastDay: s.raid?.lastDay ?? 0, active: s.raid?.active ?? false, day: s.raid?.day ?? 0, warned: s.raid?.warned ?? false, endsAt: s.raid?.endsAt ?? 0 };
   s.codex ||= {}; s.pals ||= []; s.bases ||= []; s.structures ||= []; s.placed ||= []; s.explored ||= [];
   s.craftingUnlocks ||= []; s.bossKills ||= []; s.visitedBiomes ||= [];
@@ -85,6 +90,12 @@ export function normalizeState(s: GameState): GameState {
   s.tutorialStep = typeof s.tutorialStep === 'number' ? s.tutorialStep : 0;
   s.tutorialOff = !!s.tutorialOff;
   s.companionCmd = s.companionCmd === 'stay' || s.companionCmd === 'attack' ? s.companionCmd : 'follow';
+  // bag and looting expansion migrations: old saves keep every item and stay on the 20-slot tier
+  s.bagTier = Number.isFinite(s.bagTier) ? Math.max(1, Math.min(3, Math.floor(s.bagTier as number))) : 1;
+  s.bagOrder = Array.isArray(s.bagOrder) ? s.bagOrder : [];
+  s.groundLoot = Array.isArray(s.groundLoot) ? s.groundLoot : [];
+  if (!Array.isArray(s.seenItems)) s.seenItems = Object.keys(s.inv || {});
+  s.newItems = Array.isArray(s.newItems) ? s.newItems.filter((id) => !s.seenItems.includes(id)) : [];
   // drop stale market shifts
   if (s.market && s.worldTime >= s.market.until) s.market = null;
   return s;

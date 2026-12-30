@@ -215,7 +215,7 @@ export function claimQuest(g: Any, poiId: string): void {
   g.addGold(gold, true);
   g.addXp(q.rewardXp);
   addRep(g, poiId, q.rewardRep);
-  if (q.rewardItem) g.addItem(q.rewardItem.item, q.rewardItem.count, false);
+  if (q.rewardItem) g.addItemOrDrop(q.rewardItem.item, q.rewardItem.count, undefined, undefined, undefined, false);
   st.quests = st.quests.filter((x: Any) => x.id !== q.id);
   st.stats.questsDone++;
   g.unlock('quest_done');
@@ -240,7 +240,7 @@ export function onPalCaptured(g: Any, mob: Any, pal: PalInstance): void {
   const st = g.state;
   if (mob.finalBoss && !st.finalBossDefeated) {
     st.finalBossDefeated = true;
-    g.addItem('colossus_crown', 1, false);
+    g.addItemOrDrop('colossus_crown', 1, undefined, undefined, undefined, false);
     g.unlock('colossus_beaten');
     g.ui.toast('The Cinder Colossus is defeated and captured! You earned the Cinderpeak Crown.', 'good');
   }
@@ -259,7 +259,7 @@ export function onMobKilled(g: Any, m: Any): void {
   if (m.kind === 'wildpal') {
     if (m.finalBoss && !st.finalBossDefeated) {
       st.finalBossDefeated = true;
-      g.addItem('colossus_crown', 1, false);
+      g.addItemOrDrop('colossus_crown', 1, undefined, undefined, undefined, false);
       g.unlock('colossus_beaten');
       g.ui.toast('The Cinderpeak Colossus falls! You earned the Cinderpeak Crown.', 'good');
     }
@@ -523,7 +523,7 @@ export function updateSiege(g: Any, dt: number): void {
     const reward = Math.round((140 + s.week * 45) * goldMul(g));
     g.addGold(reward, true);
     g.addXp(160 + s.week * 40);
-    g.addItem('monster_core', 1, true);
+    g.addItemOrDrop('monster_core', 1, undefined, undefined, undefined, true);
     st.defenseBest = Math.max(st.defenseBest, s.total);
     g.unlock('siege_survived');
     const v = g.world ? g.nearestLiveVillage?.(base.x, base.z, 220) : null;
@@ -743,7 +743,7 @@ export function codexClaim(g: Any): void {
   if (status.some(s => !s.ok)) { g.throttledToast?.('Catch at least one Pal of every element to claim the Codex goal.', 'codexfail'); g.audio.error(); return; }
   st.codexGoal = true;
   g.addGold(EX.CODEX_GOAL_GOLD, true);
-  g.addItem('monster_core', 1, true);
+  g.addItemOrDrop('monster_core', 1, undefined, undefined, undefined, true);
   g.addXp(200);
   g.unlock('codex_goal');
   g.audio.levelUp();
@@ -860,11 +860,11 @@ function completeDungeonRun(g: Any, run: Any): void {
   st.stats.dungeonsCleared++;
   g.addGold(gold, true);
   g.addXp(rw.xp);
-  g.addItem('pal_essence', 2, true);
-  g.addItem('amethyst', 2 + Math.min(6, run.clears), true);
+  g.addItemOrDrop('pal_essence', 2, undefined, undefined, undefined, true);
+  g.addItemOrDrop('amethyst', 2 + Math.min(6, run.clears), undefined, undefined, undefined, true);
   g.unlock('dungeon_clear');
   // bonus ore
-  g.addItem(['iron_ore', 'silver_ore', 'gold_ore', 'crystal_ore'][Math.min(3, Math.floor(run.clears / 2))] || 'iron_ore', 4, true);
+  g.addItemOrDrop(['iron_ore', 'silver_ore', 'gold_ore', 'crystal_ore'][Math.min(3, Math.floor(run.clears / 2))] || 'iron_ore', 4, undefined, undefined, undefined, true);
   // rare Pal egg goes to a base incubator
   const rare = PAL_SPECIES.filter(s => s.rarity >= 2);
   const sp = rare[Math.floor(Math.random() * rare.length)] || PAL_SPECIES[0];

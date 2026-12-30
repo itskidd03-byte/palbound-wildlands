@@ -9,7 +9,8 @@ export type IconShape =
   | 'furnace' | 'table' | 'chest' | 'bed' | 'farm' | 'gear' | 'flame' | 'tower' | 'trap' | 'incubator' | 'bolt' | 'drop' | 'star' | 'machine';
 
 export interface Cost { item: string; count: number }
-export interface Settings { quality: Quality; sound: boolean; sensitivity: number; invertY?: boolean }
+export interface Settings { quality: Quality; sound: boolean; sensitivity: number; invertY?: boolean; deathBag?: boolean }
+export interface GroundLoot { id: string; x: number; y: number; z: number; items: Record<string, number>; expireAt?: number; death?: boolean }
 export interface PalInstance {
   uid: string;
   speciesId: string;
@@ -74,6 +75,9 @@ export interface StructureData {
   richness?: number;
   remaining?: number;
   capacity?: number;
+  // cache loot and personal storage chest contents
+  loot?: Record<string, number>;
+  stock?: Record<string, number>;
 }
 export interface PlayerState {
   x: number; y: number; z: number;
@@ -170,4 +174,10 @@ export interface GameState {
   tutorialStep: number;
   tutorialOff: boolean;
   companionCmd: 'follow' | 'stay' | 'attack';
+  // bag and looting expansion
+  bagTier: number;
+  bagOrder: string[];
+  seenItems: string[];
+  newItems: string[];
+  groundLoot: GroundLoot[];
 }
