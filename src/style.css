@@ -116,6 +116,8 @@ svg.mini { width: 15px; height: 15px; vertical-align: middle; flex: none; }
 .menu-actions { display: flex; flex-direction: column; gap: 10px; width: min(500px, 100%); margin-bottom: 16px; }
 .menu-actions .btn.big { justify-content: center; }
 .new-row { display: flex; gap: 8px; align-items: stretch; width: 100%; }
+.menu-tut { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.menu-tut small { font-size: 11px; font-weight: 700; color: #b8d2e4; line-height: 1.35; }
 #seed-input {
   flex: 1; min-width: 0; padding: 0.7em 0.9em; border-radius: 13px; font-size: 13.5px; font-weight: 800;
   background: rgba(5, 15, 25, 0.82); border: 1px solid rgba(140, 205, 235, 0.3); color: var(--ink); outline: none;
@@ -150,7 +152,7 @@ svg.mini { width: 15px; height: 15px; vertical-align: middle; flex: none; }
 }
 
 .hud-tl {
-  position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top));
+  position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); z-index: 22;
   width: min(340px, 42vw); display: flex; flex-direction: column; gap: 8px;
 }
 .vitals { padding: 10px 12px 9px; }
@@ -209,7 +211,7 @@ svg.mini { width: 15px; height: 15px; vertical-align: middle; flex: none; }
 .boss-track i { display: block; height: 100%; width: 100%; border-radius: 99px; background: linear-gradient(90deg, #ff3e76, #c452ff 60%, #ffcf5c); transition: width 0.25s ease; }
 
 .hud-tr {
-  position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
+  position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); z-index: 22;
   width: min(206px, 26vw); display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
 }
 .minimap-wrap { padding: 5px; width: 100%; }
@@ -782,7 +784,7 @@ select:focus, .search:focus, .rename:focus { border-color: rgba(95, 227, 255, 0.
   .menu-art { object-position: 68% 50%; opacity: 0.6; }
   .menu-shade { background: linear-gradient(180deg, rgba(4, 14, 24, 0.86) 0%, rgba(5, 18, 30, 0.66) 45%, rgba(4, 14, 24, 0.9) 100%); }
   .menu-screen { align-items: flex-start; }
-  .menu-inner { width: 100%; margin: 0; padding: 26px 18px 30px; }
+  .menu-inner { width: 100%; margin: 0; padding: 20px 18px 22px; }
   .menu-tag { font-size: 13px; }
   .menu-chips span { font-size: 9.5px; padding: 4px 8px; }
   .new-row { flex-wrap: wrap; }
@@ -874,6 +876,39 @@ select:focus, .search:focus, .rename:focus { border-color: rgba(95, 227, 255, 0.
 .mine-stats b { font-size: 12px; color: #f2fbff; font-weight: 800; overflow-wrap: anywhere; }
 body.touch .event-banner { font-size: 10.5px; padding: 5px 9px; }
 body.touch .gold-line { margin-top: 3px; padding-top: 3px; font-size: 10px; }
+
+/* ------------------------------------------------ portrait / landscape play */
+@media (orientation: portrait) {
+  body.touch .joy-zone { height: 52vh; }
+  body.touch .joy-base { top: calc(100% - 132px); }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .menu-screen { align-items: flex-start; }
+  .menu-inner { padding-top: 14px; padding-bottom: 18px; }
+  .menu-chips { display: none; }
+  .hud-tr { width: auto; max-width: none; flex-direction: row; align-items: flex-start; gap: 6px; }
+  .hud-tr .minimap-wrap { width: 108px; flex: none; }
+  .quick-row { width: 136px; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .hud-btn { padding: 4px 2px; border-radius: 9px; }
+  .hud-btn small { display: none; }
+  body.touch .hud-tc { top: max(6px, env(safe-area-inset-top)); width: min(340px, 34vw); }
+  body.touch .hud-tr { top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right)); width: auto; max-width: none; gap: 5px; }
+  body.touch .hud-tr .minimap-wrap { width: 94px; }
+  body.touch .minimap-label { display: none; }
+  body.touch .quick-row { width: 112px; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  body.touch .hud-btn b { font-size: 8px; }
+  body.touch .hud-tl:has(.tutorial:not(.hidden)) .objective { display: none; }
+  body.touch .touch-actions { bottom: max(54px, calc(env(safe-area-inset-bottom) + 50px)); }
+}
+@media (orientation: landscape) and (max-height: 390px) {
+  body.touch .hud-tl { width: min(220px, 36vw); }
+  body.touch .tutorial { padding: 6px 9px; }
+  body.touch .tutorial b { font-size: 11px; }
+  body.touch .tutorial small { font-size: 9px; line-height: 1.25; }
+  body.touch .hud-tr .minimap-wrap { width: 82px; }
+  body.touch .quick-row { width: 104px; flex: none; }
+  body.touch .hud-bc { bottom: 2px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

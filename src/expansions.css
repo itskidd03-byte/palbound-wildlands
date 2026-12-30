@@ -3,7 +3,7 @@
 .tutorial b { display: block; font-size: 0.92rem; color: #fff3c4; margin: 2px 0 1px; }
 .tutorial small { display: block; color: #c8d8e6; font-size: 0.76rem; line-height: 1.35; }
 .tut-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tut-skip { border: 0; background: rgba(255, 255, 255, 0.08); color: #b9c9d8; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
+.tut-skip { pointer-events: auto; border: 0; background: rgba(255, 255, 255, 0.08); color: #b9c9d8; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
 .tut-skip:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
 
 /* underground-only ore: HUD prospecting readout */

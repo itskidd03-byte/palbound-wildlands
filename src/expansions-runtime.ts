@@ -958,7 +958,21 @@ export function expansionUiAction(g: Any, action: string, arg: string): boolean 
     case 'pal_cmd': palCommand(g, arg); return true;
     case 'codex_claim': codexClaim(g); return true;
     case 'tutorial_skip':
-      st.tutorialOff = true; g.ui.toast('Tutorial skipped. You can re-read the basics in MENU → How to Play.', 'info'); g.ui.refreshIfOpen(); return true;
+      st.tutorialOff = true; g.ui.toast('Tutorial hidden. Turn it back on any time from MENU.', 'info'); g.ui.refreshIfOpen(); return true;
+    case 'tutorial_toggle': {
+      if (st.tutorialOff) {
+        if (st.tutorialStep >= EX.TUTORIAL_STEPS.length) st.tutorialStep = 0;
+        st.tutorialOff = false;
+        g.ui.toast(`Tutorial hints on (${st.tutorialStep + 1}/${EX.TUTORIAL_STEPS.length}). Press Skip on the HUD card to hide them.`, 'info');
+      } else {
+        st.tutorialOff = true;
+        g.ui.toast('Tutorial hints off. Turn them on any time from MENU.', 'info');
+      }
+      g.audio.click(); g.ui.refreshIfOpen(); return true;
+    }
+    case 'tutorial_restart':
+      st.tutorialStep = 0; st.tutorialOff = false; g.tutorialT = 0; g.tutorialMoved = false; g.walkDist = 0;
+      g.ui.toast('Tutorial restarted. Press Skip on the HUD card to hide it.', 'info'); g.audio.click(); g.ui.refreshIfOpen(); return true;
     case 'share_seed': {
       g.ui.shareCode = encodeSeedCode(st.seed); g.ui.shareError = ''; g.audio.click();
       g.ui.toast(`Seed code ready: ${g.ui.shareCode}. Paste it in the title screen New World seed box to create the same map.`, 'info');

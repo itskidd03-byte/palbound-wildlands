@@ -322,16 +322,17 @@ recipe('planks', 'planks', 4, [W(1)], 'hand', 'Basics', 2, 0.4);
 recipe('craft_planks2', 'planks', 6, [W(1)], 'sawmill', 'Basics', 2, 0.5);
 recipe('basic_sphere', 'basic_sphere', 1, [{ item: 'stone', count: 2 }, { item: 'fiber', count: 3 }], 'hand', 'Pal Spheres', 4, 0.8);
 recipe('bandage', 'bandage', 1, [{ item: 'fiber', count: 2 }, { item: 'berries', count: 1 }], 'hand', 'Survival', 3, 0.5);
-recipe('wooden_pickaxe', 'wooden_pickaxe', 1, [W(3), { item: 'stone', count: 3 }], 'hand', 'Tools', 4, 0.7);
-recipe('wooden_axe', 'wooden_axe', 1, [W(3), { item: 'stone', count: 2 }], 'hand', 'Tools', 4, 0.7);
-recipe('wooden_shovel', 'wooden_shovel', 1, [W(2), { item: 'stone', count: 2 }], 'hand', 'Tools', 4, 0.7);
-recipe('wooden_sword', 'wooden_sword', 1, [W(2), { item: 'stone', count: 2 }], 'hand', 'Weapons', 4, 0.7);
+// Tool tiers: wooden tools need only wood. Every higher tier needs its head material plus wood.
+recipe('wooden_pickaxe', 'wooden_pickaxe', 1, [W(3)], 'hand', 'Tools', 4, 0.7);
+recipe('wooden_axe', 'wooden_axe', 1, [W(3)], 'hand', 'Tools', 4, 0.7);
+recipe('wooden_shovel', 'wooden_shovel', 1, [W(2)], 'hand', 'Tools', 4, 0.7);
+recipe('wooden_sword', 'wooden_sword', 1, [W(2)], 'hand', 'Weapons', 4, 0.7);
 // Workbench
 recipe('stone_pickaxe', 'stone_pickaxe', 1, [W(2), { item: 'stone', count: 5 }], 'workbench', 'Tools', 6, 0.8);
 recipe('stone_axe', 'stone_axe', 1, [W(2), { item: 'stone', count: 4 }], 'workbench', 'Tools', 6, 0.8);
 recipe('stone_shovel', 'stone_shovel', 1, [W(2), { item: 'stone', count: 3 }], 'workbench', 'Tools', 6, 0.8);
 recipe('stone_sword', 'stone_sword', 1, [W(2), { item: 'stone', count: 4 }], 'workbench', 'Weapons', 6, 0.8);
-recipe('wooden_hammer', 'wooden_hammer', 1, [W(3), { item: 'stone', count: 4 }], 'workbench', 'Tools', 6, 0.8);
+recipe('wooden_hammer', 'wooden_hammer', 1, [W(4)], 'workbench', 'Tools', 6, 0.8);
 recipe('bow', 'bow', 1, [W(4), { item: 'fiber', count: 6 }], 'workbench', 'Weapons', 8, 1.0);
 recipe('arrows', 'arrows', 8, [W(1), { item: 'stone', count: 2 }, { item: 'feather', count: 1 }], 'workbench', 'Weapons', 4, 0.6);
 recipe('cloth', 'cloth', 1, [{ item: 'cotton', count: 3 }], 'workbench', 'Survival', 5, 0.6);
@@ -389,8 +390,8 @@ recipe('pal_alloy_armor', 'pal_alloy_armor', 1, [{ item: 'pal_alloy', count: 4 }
 // Assembler
 recipe('elite_sphere', 'elite_sphere', 1, [{ item: 'pal_alloy', count: 1 }, { item: 'pal_essence', count: 3 }, { item: 'electric_shard', count: 3 }, { item: 'dark_shard', count: 2 }], 'assembler', 'Pal Spheres', 30, 1.4);
 recipe('legendary_sphere', 'legendary_sphere', 1, [{ item: 'monster_core', count: 1 }, { item: 'legendary_ore', count: 1 }, { item: 'pal_essence', count: 4 }, { item: 'ancient_crystal', count: 2 }], 'assembler', 'Pal Spheres', 50, 1.6);
-recipe('crystal_pickaxe', 'crystal_pickaxe', 1, [{ item: 'ancient_crystal', count: 4 }, { item: 'pal_alloy', count: 3 }, W(2)], 'assembler', 'Tools', 35, 1.5);
-recipe('crystal_sword', 'crystal_sword', 1, [{ item: 'ancient_crystal', count: 5 }, { item: 'pal_alloy', count: 3 }, W(2)], 'assembler', 'Weapons', 35, 1.5);
+recipe('crystal_pickaxe', 'crystal_pickaxe', 1, [{ item: 'ancient_crystal', count: 4 }, W(2)], 'assembler', 'Tools', 35, 1.5);
+recipe('crystal_sword', 'crystal_sword', 1, [{ item: 'ancient_crystal', count: 5 }, W(2)], 'assembler', 'Weapons', 35, 1.5);
 recipe('refine_dark', 'dark_shard', 2, [{ item: 'amethyst', count: 2 }, { item: 'dark_shard', count: 1 }], 'assembler', 'Elements', 10, 0.9);
 recipe('refine_ice', 'ice_shard', 2, [{ item: 'snow', count: 4 }, { item: 'ice_shard', count: 1 }], 'assembler', 'Elements', 8, 0.8);
 recipe('refine_flying', 'flying_shard', 2, [{ item: 'feather', count: 2 }, { item: 'flying_shard', count: 1 }], 'assembler', 'Elements', 6, 0.8);

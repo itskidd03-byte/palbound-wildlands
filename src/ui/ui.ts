@@ -50,6 +50,7 @@ export class UI {
   shareError = '';
   settingsFrom = 'menu';
   menuWorld: WorldSettings = presetWorld('balanced');
+  menuTutorial = false;
   worldFrom: 'menu' | 'pause' | 'settings' = 'menu';
   activeFarmId: string | undefined;
   activeHumanId: string | undefined;
@@ -109,6 +110,8 @@ export class UI {
   init(): void {
     this.touch = this.game.isTouch || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
     document.body.classList.toggle('touch', this.touch);
+    // Tutorial hints are optional and off by default for new worlds; remember the player's choice.
+    try { this.menuTutorial = localStorage.getItem('palbound_wildlands_tutorial_opt') === '1'; } catch { /* keep default off */ }
     this.root = $('ui-root');
     this.root.innerHTML = `
       <div id="hurt-flash" class="hurt-flash"></div>
@@ -224,6 +227,10 @@ export class UI {
               <input id="seed-input" type="text" maxlength="48" placeholder="World seed or PALB-SEED-… code" autocomplete="off" spellcheck="false" />
               <button class="btn primary big" data-action="start_new">New World</button>
               <button class="btn icon-btn" data-action="random_seed" title="Random seed" aria-label="Random seed">⟳</button>
+            </div>
+            <div class="menu-tut">
+              <button class="chip wp-chip ${this.menuTutorial ? 'on' : ''}" id="menu-tutorial-btn" data-action="menu_tutorial" aria-pressed="${this.menuTutorial}">Tutorial: ${this.menuTutorial ? 'On' : 'Off'}</button>
+              <small id="menu-tutorial-note">${this.menuTutorial ? 'On: a 9-step guide shows on the HUD.' : 'Optional guide. Off = start playing at once.'}</small>
             </div>
             <div class="menu-world">
               <span class="menu-world-label">World preset</span>
@@ -424,6 +431,16 @@ export class UI {
         return;
       }
       case 'continue': this.closePanel(); g.continueFromMenu(); return;
+      case 'menu_tutorial': {
+        this.menuTutorial = !this.menuTutorial;
+        try { localStorage.setItem('palbound_wildlands_tutorial_opt', this.menuTutorial ? '1' : '0'); } catch { /* ignore */ }
+        const b = document.getElementById('menu-tutorial-btn');
+        if (b) { b.classList.toggle('on', this.menuTutorial); b.setAttribute('aria-pressed', String(this.menuTutorial)); b.textContent = `Tutorial: ${this.menuTutorial ? 'On' : 'Off'}`; }
+        const note = document.getElementById('menu-tutorial-note');
+        if (note) note.textContent = this.menuTutorial ? 'On: a 9-step guide shows on the HUD.' : 'Optional guide. Off = start playing at once.';
+        g.audio.click();
+        return;
+      }
       case 'random_seed': {
         const inp = document.getElementById('seed-input') as HTMLInputElement | null;
         if (inp) { inp.value = String(Math.floor(Math.random() * 999999) + 1); g.audio.click(); }

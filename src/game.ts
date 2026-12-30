@@ -382,6 +382,9 @@ export class Game {
       } else {
         this.state = createNewState(seed, quality, this.world.spawn);
         if (this.ui.menuWorld) this.state.settings.world = JSON.parse(JSON.stringify(this.ui.menuWorld));
+        // New worlds only show tutorial hints when the player turned them on at the title screen.
+        this.state.tutorialOff = !this.ui.menuTutorial;
+        this.state.tutorialStep = 0;
       }
       this.mount = null;
       this.applySettings();
@@ -509,6 +512,9 @@ export class Game {
   // -------------------------------------------------------------------------
   private bindGlobalEvents(): void {
     window.addEventListener('resize', () => this.resize());
+    const resizeForOrientation = () => { this.resize(); window.setTimeout(() => this.resize(), 150); };
+    window.addEventListener('orientationchange', resizeForOrientation);
+    if (window.screen && window.screen.orientation) window.screen.orientation.addEventListener('change', resizeForOrientation);
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.joy.x = 0; this.joy.y = 0; this.input.primary = false; this.input.mine = false; this.input.attack = false; });
