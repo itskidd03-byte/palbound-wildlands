@@ -1,7 +1,7 @@
 import type { UI } from './ui';
 import {
   ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, BIOMES, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
-  BASE_LEVELS, baseLevelDef, parseCost, itemName, QUALITY_SETTINGS, type Recipe,
+  BASE_LEVELS, baseLevelDef, parseCost, itemName, countLogs, QUALITY_SETTINGS, type Recipe,
 } from '../data';
 import {
   PAL_BY_ID, PAL_SPECIES, PAL_RARITY, PAL_RARITY_COLORS, PAL_TRAITS, TRAIT_BY_ID, palStats, palPalette, type PalSpecies,
@@ -31,11 +31,7 @@ export const STATIONS = Object.keys(STATION_NAME);
 const CAT_LABEL: Record<string, string> = { resource: 'Material', block: 'Building Block', tool: 'Tool', weapon: 'Weapon', food: 'Food', sphere: 'Pal Sphere', armor: 'Armor', misc: 'Misc' };
 
 export function haveFor(item: string, inv: Record<string, number>): number {
-  if (item === 'anywood') {
-    let n = 0;
-    for (const [k, v] of Object.entries(inv)) if (k.endsWith('_log') || k === 'wood') n += v;
-    return n;
-  }
+  if (item === 'anywood') return countLogs(inv);
   if (item === 'wood') {
     let n = inv.wood || 0;
     for (const [k, v] of Object.entries(inv)) if (k.endsWith('_log')) n += v;
@@ -53,8 +49,9 @@ function costItemIcon(id: string): string {
 export function costChips(cost: Cost[], inv: Record<string, number>, compact = false): string {
   return cost.map(c => {
     const have = haveFor(c.item, inv), ok = have >= c.count;
-    const label = c.item === 'anywood' ? 'Wood' : itemName(c.item);
-    return `<span class="cost ${ok ? 'ok' : 'miss'} ${compact ? 'compact' : ''}" title="${esc(label)}: ${have} / ${c.count}">${costItemIcon(c.item)}<span>${c.count} ${esc(label)}</span>${compact ? '' : `<em>${have}/${c.count}</em>`}</span>`;
+    const label = c.item === 'anywood' ? 'Any Log' : itemName(c.item);
+    const tip = c.item === 'anywood' ? `Any log counts (oak, pine, birch, jungle, dark, ancient): ${have} / ${c.count}` : `${label}: ${have} / ${c.count}`;
+    return `<span class="cost ${ok ? 'ok' : 'miss'} ${compact ? 'compact' : ''}" title="${esc(tip)}">${costItemIcon(c.item)}<span>${c.count} ${esc(label)}</span>${compact ? '' : `<em>${have}/${c.count}</em>`}</span>`;
   }).join('');
 }
 
@@ -523,10 +520,13 @@ function tradePanel(ui: UI): string {
       <button class="btn tiny ${can ? 'primary' : 'ghost'}" data-action="trade_sell" data-arg="${esc(id)}|${item}|all" ${can ? '' : 'disabled'}>Sell all</button>
     </div>`;
   }).join('');
+  const oAnyLog = !!o && o.item === 'oak_log';
+  const oHave = o ? (oAnyLog ? countLogs(st.inv) : (st.inv[o.item] || 0)) : 0;
+  const oName = o ? (oAnyLog ? 'Any Log (oak, pine, birch, jungle, dark or ancient)' : itemName(o.item)) : '';
   const orderHtml = o ? `<div class="order-card ${o.done ? 'done' : ''}">
       <span class="trade-ico">${ITEMS[o.item] ? icon(ITEMS[o.item].shape, ITEMS[o.item].c1, ITEMS[o.item].c2) : icon('cube', '#9aa5b1', '#d5dde5')}</span>
-      <div class="trade-mid"><b>Special order: ${o.count} × ${esc(itemName(o.item))}</b><small>Bonus: ${o.gold} gold, ${o.xp} XP${poiId ? `, +${o.rep} village reputation` : ''} · refreshes with trader stock (${left}s)</small><span class="muted small">You have ${st.inv[o.item] || 0} / ${o.count}</span></div>
-      <button class="btn tiny ${!o.done && (st.inv[o.item] || 0) >= o.count ? 'gold' : 'ghost'}" data-action="deliver_order" data-arg="${esc(id)}" ${o.done || (st.inv[o.item] || 0) < o.count ? 'disabled' : ''}>${o.done ? 'Delivered ✓' : 'Deliver'}</button>
+      <div class="trade-mid"><b>Special order: ${o.count} × ${esc(oName)}</b><small>Bonus: ${o.gold} gold, ${o.xp} XP${poiId ? `, +${o.rep} village reputation` : ''} · refreshes with trader stock (${left}s)</small><span class="muted small">You have ${oHave} / ${o.count}</span></div>
+      <button class="btn tiny ${!o.done && oHave >= o.count ? 'gold' : 'ghost'}" data-action="deliver_order" data-arg="${esc(id)}" ${o.done || oHave < o.count ? 'disabled' : ''}>${o.done ? 'Delivered ✓' : 'Deliver'}</button>
     </div>` : '';
   const repLine = rInfo ? `<div class="trade-rep"><span class="pill" style="color:${rInfo.color}">Village rank: ${esc(rInfo.name)} · ${repOf(g, poiId!)} rep</span><small>Your prices in this village: buy ×${repBuyMul(rInfo.tier).toFixed(2)} · sell ×${repSellMul(rInfo.tier).toFixed(2)}${rInfo.next !== null ? ` · next rank at ${rInfo.next} rep` : ' · max rank'}${rInfo.tier >= 2 ? ' · extra stock unlocked' : ''}</small></div>` : '';
   const marketLine = market ? `<div class="market-note">Market shift · ${esc(market.label)} · ${Math.max(0, Math.ceil(market.until - st.worldTime))}s left</div>` : '';
@@ -714,7 +714,7 @@ function helpPanel(_ui: UI): string {
       <li><kbd>JUMP / DODGE / RUN</kbd><span>Jump, dodge roll, toggle sprint</span></li>
     </ul></section>
     <section><h4>How to survive and thrive</h4><ol class="steps">
-      <li><b>Gather:</b> hold MINE on a tree to collect wood. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
+      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
       <li><b>Mine deeper:</b> stone opens copper, iron, silver, gold and platinum at depth. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
       <li><b>Catch Pals:</b> weaken a wild Pal, then throw a sphere. Fire Pals live in the desert and Cinderpeak, Ice Pals in the tundra, Water Pals on coasts, Electric Pals in highlands and jungle, Dark Pals in swamps.</li>
       <li><b>Build a base:</b> place a Palbox. Deploy Pals to work there. Build a Logging Station, Mining Station, Farm Plot, Furnace, Sawmill, Generator and Warehouse. Workers walk to each station and produce goods into base storage.</li>

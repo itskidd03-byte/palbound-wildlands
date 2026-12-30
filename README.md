@@ -40,6 +40,7 @@ An original, playable 3D voxel survival sandbox for Android browsers and desktop
 - 12 stations: hand, Workbench, Stone Cutter, Furnace, Advanced Smelter, Anvil, Sawmill, Cooking Station, Chemistry Station, Medicine Station, Pal Gear Workbench and Industrial Assembler.
 - 70 recipes across tools, weapons, armor, spheres, blocks, food, medicine, refined ingots and elemental shards, plus 5 bulk recipes unlocked by blueprints.
 - Recipes need the matching station placed nearby; craft timers show live progress.
+- **Logs are interchangeable as wood:** Oak, Pine, Birch, Jungle, Darkwood and Ancient logs all count as wood. Any recipe or building cost that asks for wood (shown as "Any Log"), village timber quests (bring logs of any kind) and trader special orders for logs accept any of them, including jungle logs. Each log keeps its own item name, placeable block and sell value.
 
 **Building**
 - 56 voxel block types and 40 structures (Palbox, 12 crafting stations, 9 resource mines, Pal Bed, Feed Box, Farm Plot, Mining Station, Logging Station, Generator, Cooler, Warehouse, Healing Station, Breeding Facility, Incubator, Training Dummy, Turret, Spike Trap, Watchtower, Standing Torch, Campfire, Haul Cart Track, Expedition Portal, plus loot caches).

@@ -2,7 +2,7 @@
 // Follow-up gameplay expansion runtime. All functions take the Game instance
 // as `g` so the new systems stay in one module while game.ts calls small hooks.
 // ---------------------------------------------------------------------------
-import { DAY_LENGTH, ITEMS, RECIPE_MAP, STRUCTURE_DEFS, WORLD_SIZE, itemName, JOB_NAMES } from './data';
+import { DAY_LENGTH, ITEMS, RECIPE_MAP, STRUCTURE_DEFS, WORLD_SIZE, itemName, JOB_NAMES, countLogs, consumeLogs } from './data';
 import { PAL_BY_ID, PAL_SPECIES, PAL_TRAITS } from './paldata';
 import {
   TRADER_DEFS, EVENT_DEFS, MINE_INFO, isMineType, mineStorageCap, mineSpeedMult, mineWorkerCap, itemValue as traderItemValue, type TraderKind,
@@ -108,9 +108,11 @@ export function deliverOrder(g: Any, traderId: string): void {
   const o = orderOf(g, traderId);
   if (!o) return;
   if (o.done) { g.ui.toast('This order is already delivered. Wait for the trader to restock for a new order.', 'info'); return; }
-  const have = st.inv[o.item] || 0;
-  if (have < o.count) { g.throttledToast?.(`Order needs ${o.count} × ${itemName(o.item)} (you have ${have}).`, 'orderfail'); g.audio.error(); return; }
-  g.removeItem(o.item, o.count); g.syncHotbarEmpty();
+  const anyLog = EX.orderIsAnyLog(o);
+  const have = anyLog ? countLogs(st.inv) : (st.inv[o.item] || 0);
+  if (have < o.count) { g.throttledToast?.(`Order needs ${o.count} × ${EX.orderItemLabel(o.item)} (you have ${have}).`, 'orderfail'); g.audio.error(); return; }
+  if (anyLog) consumeLogs(st.inv, o.count); else g.removeItem(o.item, o.count);
+  g.syncHotbarEmpty();
   o.done = true;
   g.addGold(Math.round(o.gold * goldMul(g)) + 0, true);
   g.addXp(o.xp);
@@ -208,7 +210,7 @@ export function claimQuest(g: Any, poiId: string): void {
   const q = st.quests.find((x: Any) => x.poiId === poiId);
   if (!q || q.status !== 'active') return;
   if (!EX.questComplete(q, st)) { g.throttledToast?.('Quest is not complete yet.', 'questfail'); g.audio.error(); return; }
-  if (q.kind === 'gather') { g.removeItem(q.item, q.count); g.syncHotbarEmpty(); }
+  if (q.kind === 'gather') { if (q.item === 'anywood') consumeLogs(st.inv, q.count); else g.removeItem(q.item, q.count); g.syncHotbarEmpty(); }
   const gold = Math.round(q.rewardGold * goldMul(g));
   g.addGold(gold, true);
   g.addXp(q.rewardXp);

@@ -470,13 +470,26 @@ export const BASE_LEVELS: BaseLevelDef[] = [
 ];
 export const baseLevelDef = (level: number): BaseLevelDef => BASE_LEVELS[Math.max(0, Math.min(BASE_LEVELS.length - 1, level - 1))];
 
+/** Every log item counts as generic wood ("anywood"): oak, pine, birch, jungle, darkwood and ancient logs are interchangeable. */
+export const LOG_ITEMS = ['oak_log', 'pine_log', 'birch_log', 'jungle_log', 'dark_log', 'ancient_log'] as const;
+export function isLogItem(id: string): boolean { return id.endsWith('_log') || id === 'wood'; }
+export function countLogs(source: Record<string, number>): number {
+  let n = 0;
+  for (const k of Object.keys(source)) if (isLogItem(k)) n += source[k] || 0;
+  return n;
+}
+/** Spend up to `count` logs of any kind from a pack or stock map. Returns how many were spent. */
+export function consumeLogs(source: Record<string, number>, count: number): number {
+  let left = count;
+  for (const k of [...LOG_ITEMS, 'wood']) {
+    while (left > 0 && (source[k] || 0) > 0) { const take = Math.min(left, source[k]); source[k] -= take; left -= take; if (source[k] <= 0) delete source[k]; }
+  }
+  return count - left;
+}
 export function parseCost(cost: Cost[], source: Record<string, number>): { ok: boolean; missing: Cost[] } {
   const missing: Cost[] = [];
   for (const c of cost) {
-    let have = 0;
-    if (c.item === 'anywood') {
-      for (const [k, v] of Object.entries(source)) if (k.endsWith('_log') || k === 'wood') have += v;
-    } else have = source[c.item] || 0;
+    const have = c.item === 'anywood' ? countLogs(source) : (source[c.item] || 0);
     if (have < c.count) missing.push({ item: c.item, count: c.count - have });
   }
   return { ok: missing.length === 0, missing };
@@ -484,12 +497,8 @@ export function parseCost(cost: Cost[], source: Record<string, number>): { ok: b
 export function payFromMap(cost: Cost[], source: Record<string, number>): boolean {
   if (!parseCost(cost, source).ok) return false;
   for (const c of cost) {
-    let left = c.count;
-    if (c.item === 'anywood') {
-      for (const k of ['oak_log', 'pine_log', 'birch_log', 'jungle_log', 'dark_log', 'ancient_log', 'wood']) {
-        while (left > 0 && (source[k] || 0) > 0) { const take = Math.min(left, source[k]); source[k] -= take; left -= take; if (source[k] <= 0) delete source[k]; }
-      }
-    } else {
+    if (c.item === 'anywood') consumeLogs(source, c.count);
+    else {
       source[c.item] = (source[c.item] || 0) - c.count;
       if (source[c.item] <= 0) delete source[c.item];
     }

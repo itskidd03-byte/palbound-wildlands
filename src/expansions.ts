@@ -3,7 +3,7 @@
 // trader orders & market shifts, Pal egg moves/Alpha skills, blueprints,
 // dungeons, tutorial and late-game utility helpers.
 // ---------------------------------------------------------------------------
-import { DAY_LENGTH, ITEMS, itemName } from './data';
+import { DAY_LENGTH, ITEMS, itemName, countLogs } from './data';
 import { itemValue, traderAccepts, type TraderKind } from './social';
 import { hashString } from './core/rng';
 import type { Element, GameState, PalInstance, QuestState, TraderOrder } from './types';
@@ -71,7 +71,7 @@ export const REP_BONUS_STOCK: Record<TraderKind, [string, number][]> = {
 // ---- Village quests --------------------------------------------------------------
 export const QUEST_GIVERS = ['Village Elder', 'Head Farmer', 'Village Scrivener', 'Keeper of the Hearth'];
 export const GATHER_QUESTS: { item: string; count: [number, number]; title: string; desc: string }[] = [
-  { item: 'oak_log', count: [12, 20], title: 'Timber for Repairs', desc: 'The village roof needs fresh logs.' },
+  { item: 'anywood', count: [12, 20], title: 'Timber for Repairs', desc: 'The village roof needs fresh logs.' },
   { item: 'stone', count: [14, 24], title: 'Mending the Walls', desc: 'Bring stone to patch the village wall.' },
   { item: 'planks', count: [10, 16], title: 'Planks for the Market Stall', desc: 'The market stall needs new planks.' },
   { item: 'berries', count: [10, 18], title: 'Fill the Village Baskets', desc: 'The villagers are hungry for berries.' },
@@ -89,10 +89,12 @@ export function newGatherQuest(poiId: string, salt: number): QuestState {
   const t = GATHER_QUESTS[Math.floor(h * GATHER_QUESTS.length) % GATHER_QUESTS.length];
   const hs = hashString(poiId + ':gc:' + salt, 7);
   const count = t.count[0] + Math.floor(hs * (t.count[1] - t.count[0] + 1));
-  const gold = Math.max(25, Math.round((30 + count * Math.max(1, itemValue(t.item)) * 1.3) / 5) * 5);
+  const val = t.item === 'anywood' ? 2 : Math.max(1, itemValue(t.item));
+    const gold = Math.max(25, Math.round((30 + count * val * 1.3) / 5) * 5);
+    const what = t.item === 'anywood' ? `${count} logs of any kind (oak, pine, birch, jungle, dark or ancient)` : `${count} × ${itemName(t.item)}`;
   return {
     id: 'q_' + Math.floor(Math.random() * 1e9).toString(36), poiId, kind: 'gather', title: t.title,
-    desc: `${t.desc} Bring ${count} × ${itemName(t.item)}.`, giver: questGiverName(poiId, salt),
+    desc: `${t.desc} Bring ${what}.`, giver: questGiverName(poiId, salt),
     item: t.item, count, progress: 0, rewardGold: gold, rewardXp: 40, rewardRep: 8, acceptedAt: 0, status: 'offered',
   };
 }
@@ -111,14 +113,20 @@ export function newLostPalQuest(poiId: string, salt: number, speciesId: string, 
   };
 }
 export function questProgress(q: QuestState, state: GameState): number {
-  if (q.kind === 'gather') return Math.min(q.count || 0, state.inv[q.item || ''] || 0);
+  if (q.kind === 'gather') {
+    const have = q.item === 'anywood' ? countLogs(state.inv) : (state.inv[q.item || ''] || 0);
+    return Math.min(q.count || 0, have);
+  }
   if (q.kind === 'clear_camp') return q.targetPoi && state.clearedCamps.includes(q.targetPoi) ? 1 : 0;
   return Math.min(1, q.progress || 0);
 }
 export function questComplete(q: QuestState, state: GameState): boolean {
-  if (q.kind === 'gather') return (state.inv[q.item || ''] || 0) >= (q.count || 0);
+  if (q.kind === 'gather') return questProgress(q, state) >= (q.count || 0);
   return questProgress(q, state) >= 1;
 }
+/** Orders that ask for oak_log accept any log (oak, pine, birch, jungle, dark or ancient). */
+export function orderIsAnyLog(o: TraderOrder | null | undefined): boolean { return !!o && o.item === 'oak_log'; }
+export function orderItemLabel(item: string): string { return item === 'oak_log' ? 'Any Log' : itemName(item); }
 
 // ---- Pal egg moves, Alpha skills & work skill ---------------------------------------
 export interface EggMoveDef { name: string; desc: string; atk?: number; hp?: number; def?: number; spd?: number; mine?: number; gold?: number }
