@@ -35,6 +35,7 @@ An original, playable 3D voxel survival sandbox for Android browsers and desktop
 - Tools and weapons from hand to wood, stone, copper, iron, steel and crystal: pickaxe, axe, shovel, sword, hammer, bow and crossbow, with durability and mining tiers.
 - Armor tiers (hide, copper, iron, steel, Pal Alloy) reduce damage.
 - Full inventory, 8-slot hotbar with auto-assignment, equipment slot, hotbar wheel/keys, item stacks and crafting queue.
+- **20-slot inventory bag:** press **BAG** on the HUD to open a 20-slot grid. Click any slot to see the item name, count, category, description and durability, then add it to the hotbar, eat it or equip it. More than 20 item kinds use page arrows so no items are hidden.
 
 **Crafting**
 - 12 stations: hand, Workbench, Stone Cutter, Furnace, Advanced Smelter, Anvil, Sawmill, Cooking Station, Chemistry Station, Medicine Station, Pal Gear Workbench and Industrial Assembler.

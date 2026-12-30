@@ -580,6 +580,75 @@ function minePanel(ui: UI): string {
 // ---------------------------------------------------------------------------
 // Inventory, pause, settings, help
 // ---------------------------------------------------------------------------
+const BAG_SLOTS = 20;
+
+function bagPanel(ui: UI): string {
+  const g = ui.game, inv = g.state.inv;
+  const order: Record<string, number> = { tool: 0, weapon: 1, armor: 2, food: 3, sphere: 4, block: 5, resource: 6, misc: 7 };
+  const ids = Object.keys(inv).filter(id => (inv[id] || 0) > 0).sort((a, b) => {
+    const da = ITEMS[a], db = ITEMS[b];
+    return (order[da?.category || 'misc'] ?? 9) - (order[db?.category || 'misc'] ?? 9) || (da?.name || a).localeCompare(db?.name || b);
+  });
+  const pages = Math.max(1, Math.ceil(ids.length / BAG_SLOTS));
+  const page = Math.max(0, Math.min(ui.bagPage, pages - 1));
+  ui.bagPage = page;
+  if (ui.bagSel && (inv[ui.bagSel] || 0) <= 0) ui.bagSel = null;
+  const shown = ids.slice(page * BAG_SLOTS, page * BAG_SLOTS + BAG_SLOTS);
+  const totalItems = Object.values(inv).reduce((a, n) => a + (n > 0 ? n : 0), 0);
+  const usedSlots = shown.length;
+  const cells = Array.from({ length: BAG_SLOTS }, (_, i) => {
+    const id = shown[i];
+    const def = id ? ITEMS[id] : null;
+    if (!id || !def) {
+      return `<button class="bag-slot empty" data-action="bag_slot" data-arg="" aria-label="Empty bag slot ${i + 1}">
+        <span class="bag-num">${i + 1}</span><span class="bag-plus">+</span><span class="bag-name">Empty</span></button>`;
+    }
+    const n = inv[id] || 0;
+    const dur = def.tool ? g.durabilityOf(id) : 0;
+    const durPct = def.tool ? (dur / def.tool.durability) * 100 : 0;
+    return `<button class="bag-slot ${ui.bagSel === id ? 'sel' : ''}" data-action="bag_slot" data-arg="${id}" title="${esc(def.name)} ×${n}">
+      <span class="bag-num">${i + 1}</span>
+      <span class="bag-count">${n}</span>
+      <span class="bag-ico">${icon(def.shape, def.c1, def.c2)}</span>
+      <span class="bag-name">${esc(def.name)}</span>
+      ${def.tool ? bar(durPct, durPct < 25 ? 'red' : '') : ''}
+    </button>`;
+  }).join('');
+  const selId = ui.bagSel && (inv[ui.bagSel] || 0) > 0 && ITEMS[ui.bagSel] ? ui.bagSel : null;
+  let detail = `<div class="bag-detail empty"><b>Click a slot to see the item</b><small>Each item kind takes one slot. Your bag holds ${BAG_SLOTS} slots per page; use the page arrows if you carry more than ${BAG_SLOTS} kinds of items.</small></div>`;
+  if (selId) {
+    const def = ITEMS[selId];
+    const n = inv[selId] || 0;
+    const dur = def.tool ? g.durabilityOf(selId) : 0;
+    const durPct = def.tool ? Math.max(0, Math.min(100, (dur / def.tool.durability) * 100)) : 0;
+    const inHotbar = g.state.hotbar.includes(selId);
+    const sub = `${CAT_LABEL[def.category] || def.category} · ×${n} in bag${def.stack ? ` · stack max ${def.stack}` : ''}${def.tool ? ` · durability ${dur}/${def.tool.durability}` : ''}${def.armor ? ` · armor ${def.armor}` : ''}${def.food ? ` · +${def.food.hunger} food${def.food.heal ? `, +${def.food.heal} HP` : ''}` : ''}`;
+    const useBtn = (def.food || def.armor) ? `<button class="btn tiny gold" data-action="use" data-arg="${selId}">${def.food ? 'Eat' : 'Equip'}</button>` : '';
+    detail = `<div class="bag-detail">
+      <span class="bag-detail-ico">${icon(def.shape, def.c1, def.c2)}</span>
+      <div class="bag-detail-mid">
+        <b>${esc(def.name)} <span class="pill">${n} in bag</span></b>
+        <small>${esc(sub)}</small>
+        <p>${esc(def.desc || 'No description.')}</p>
+        ${def.tool ? bar(durPct, durPct < 25 ? 'red' : '') : ''}
+      </div>
+      <div class="bag-actions">
+        <button class="btn tiny ${inHotbar ? 'ghost' : 'cyan'}" data-action="select" data-arg="${selId}">${inHotbar ? 'On hotbar · Select' : 'Add to hotbar'}</button>
+        ${useBtn}
+      </div>
+    </div>`;
+  }
+  const pager = pages > 1 ? `<div class="bag-pager">
+      <button class="btn tiny" data-action="bag_page" data-arg="-1" ${page <= 0 ? 'disabled' : ''}>◀ Prev</button>
+      <span>Page ${page + 1} of ${pages}</span>
+      <button class="btn tiny" data-action="bag_page" data-arg="1" ${page >= pages - 1 ? 'disabled' : ''}>Next ▶</button>
+    </div>` : '';
+  return `<div class="stat-strip"><span><b>${usedSlots}/${BAG_SLOTS}</b> slots filled on this page</span><span><b>${ids.length}</b> item kinds</span><span><b>${totalItems}</b> items in bag</span>${pages > 1 ? `<span><b>Page ${page + 1}/${pages}</b></span>` : ''}</div>
+    <div class="bag-grid" role="group" aria-label="20-slot inventory bag">${cells}</div>
+    ${pager}
+    ${detail}`;
+}
+
 function inventoryPanel(ui: UI): string {
   const tabs: [string, string][] = [['items', 'Pack'], ['craft', 'Crafting']];
   const tabBar = `<div class="tab-bar">${tabs.map(([k, l]) => `<button class="tab ${ui.invTab === k ? 'on' : ''}" data-action="inv_tab" data-arg="${k}">${l}</button>`).join('')}</div>`;
@@ -714,7 +783,7 @@ function helpPanel(_ui: UI): string {
       <li><kbd>JUMP / DODGE / RUN</kbd><span>Jump, dodge roll, toggle sprint</span></li>
     </ul></section>
     <section><h4>How to survive and thrive</h4><ol class="steps">
-      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
+      <li><b>Gather:</b> hold MINE on a tree to collect wood. Every tree gives its own log (Oak, Pine, Birch, Jungle, Darkwood, Ancient) and every log counts as wood: recipes, buildings, timber quests and trader orders accept any of them. Click <b>BAG</b> on the HUD to open your 20-slot bag and click any slot to see what you carry. Craft planks and tools in PACK → Crafting. Place a Workbench from BUILD.</li>
       <li><b>Mine deeper:</b> stone opens copper, iron, silver, gold and platinum at depth. Use torches in caves. Bedrock at depth 200 is unbreakable.</li>
       <li><b>Catch Pals:</b> weaken a wild Pal, then throw a sphere. Fire Pals live in the desert and Cinderpeak, Ice Pals in the tundra, Water Pals on coasts, Electric Pals in highlands and jungle, Dark Pals in swamps.</li>
       <li><b>Build a base:</b> place a Palbox. Deploy Pals to work there. Build a Logging Station, Mining Station, Farm Plot, Furnace, Sawmill, Generator and Warehouse. Workers walk to each station and produce goods into base storage.</li>
@@ -749,6 +818,7 @@ function helpPanel(_ui: UI): string {
 /** Returns the title and body for the currently open panel. */
 export function renderPanelContent(ui: UI): { title: string; sub: string; body: string } {
   switch (ui.panel) {
+    case 'bag': return { title: 'Inventory Bag', sub: '20 slots · click a slot to see what you have', body: bagPanel(ui) };
     case 'inventory': return { title: 'Pack & Crafting', sub: 'Select hotbar items, craft tools and manage equipment', body: inventoryPanel(ui) };
     case 'build': return { title: 'Build', sub: 'Blocks, furniture, production, Pal facilities and defenses', body: buildPanel(ui) };
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };

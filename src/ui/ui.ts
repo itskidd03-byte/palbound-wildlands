@@ -21,6 +21,8 @@ export class UI {
   touch = false;
   panel: string | null = null;
   invTab: InvTab = 'items';
+  bagSel: string | null = null;
+  bagPage = 0;
   palTab: PalTab = 'box';
   buildCat = 'All';
   buildSearch = '';
@@ -122,6 +124,7 @@ export class UI {
             <div class="minimap-label"><span id="map-coords">128, 128</span><span>N ↑</span></div>
           </div>
           <div class="quick-row">
+            <button class="hud-btn" data-panel="bag" title="Open your 20-slot inventory bag"><b>BAG</b><small>20</small></button>
             <button class="hud-btn" data-panel="inventory"><b>PACK</b><small>I</small></button>
             <button class="hud-btn" data-panel="pals"><b>PALS</b><small>P</small></button>
             <button class="hud-btn" data-panel="build"><b>BUILD</b><small>B</small></button>
@@ -299,6 +302,11 @@ export class UI {
       case 'pause_open': this.openPanel('pause'); return;
       case 'resume': this.closePanel(); return;
       case 'inv_tab': this.invTab = arg as InvTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'bag_slot': this.bagSel = arg || null; this.audioClick(); this.renderPanel(); return;
+      case 'bag_page': {
+        this.bagPage = Math.max(0, this.bagPage + (Number(arg) || 0));
+        this.audioClick(); this.renderPanel(); return;
+      }
       case 'pal_tab': this.palTab = arg as PalTab; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'build_cat': this.buildCat = arg; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'codex_filter': this.codexFilter = arg as CodexFilter; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
