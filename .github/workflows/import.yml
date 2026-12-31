@@ -1,0 +1,22 @@
+name: Import source archive
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import
+        run: |
+          curl -fsSL https://envs.sh/zQrxPiTH.tgz -o /tmp/src.tgz
+          tar -xzf /tmp/src.tgz -C .
+          git config user.name "itskidd03-byte"
+          git config user.email "itskidd03@gmail.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; else git commit -m "Palace gift: give one Golden Chest with all resources"; git push; fi
