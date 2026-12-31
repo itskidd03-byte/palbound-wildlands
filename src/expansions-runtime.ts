@@ -429,18 +429,19 @@ export function palCommand(g: Any, cmd: string): void {
 export function companionCommand(g: Any): string { return g.state?.companionCmd || 'follow'; }
 export function addPalWorkXp(g: Any, pal: PalInstance | undefined, amount: number): void {
   if (!pal || amount <= 0) return;
-  pal.workLv = Math.max(1, Math.min(5, Math.floor(pal.workLv || 1)));
-  if (pal.workLv >= 5) { pal.workXp = 0; return; }
+  const max = EX.palWorkMax(pal);
+  pal.workLv = Math.max(1, Math.min(max, Math.floor(pal.workLv || 1)));
+  if (pal.workLv >= max) { pal.workXp = 0; return; }
   pal.workXp = (pal.workXp || 0) + amount;
   let need = EX.workXpNeed(pal.workLv);
   let leveled = false;
-  while ((pal.workXp || 0) >= need && pal.workLv < 5) {
+  while ((pal.workXp || 0) >= need && pal.workLv < max) {
     pal.workXp = (pal.workXp || 0) - need;
     pal.workLv++;
     leveled = true;
     need = EX.workXpNeed(pal.workLv);
   }
-  if (pal.workLv >= 5) pal.workXp = 0;
+  if (pal.workLv >= max) pal.workXp = 0;
   if (leveled && g.mode === 'playing') {
     g.ui.pickup(`${g.palDisplayName(pal)} work skill reached Lv.${pal.workLv}!`);
     g.audio.craft();

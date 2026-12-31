@@ -1,5 +1,5 @@
 import type { Game } from '../game';
-import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, BUILD_CATEGORIES, parseCost, baseLevelDef, WORLD_SIZE, bagSlotsFor } from '../data';
+import { ITEMS, OBJECTIVES, STRUCTURE_DEFS, BUILD_CATEGORIES, parseCost, baseLevelDef, WORLD_SIZE, bagSlotsTotal } from '../data';
 import { icon } from './icons';
 import { renderPanelContent, esc } from './panels';
 import { clamp } from '../core/rng';
@@ -1038,7 +1038,7 @@ export class UI {
     // ---- vitals ----
     const setW = (id: string, pct: number) => { const el = document.getElementById(id); if (el) el.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`; };
     const setT = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
-    setT('bag-slot-label', String(bagSlotsFor(st.bagTier || 1)));
+    setT('bag-slot-label', String(bagSlotsTotal(st)));
     setW('hud-hp', (p.hp / Math.max(1, p.maxHp)) * 100);
     setT('hud-hp-text', `${Math.ceil(p.hp)}/${p.maxHp}`);
     setW('hud-sta', p.stamina); setT('hud-sta-text', `${Math.round(p.stamina)}`);

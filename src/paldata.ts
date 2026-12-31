@@ -226,7 +226,12 @@ export const PAL_TRAITS: { id: string; name: string; desc: string; atk?: number;
 ];
 export const TRAIT_BY_ID = Object.fromEntries(PAL_TRAITS.map(t => [t.id, t]));
 
-export function palStats(p: { speciesId: string; level: number; traits: string[]; elements?: Element[]; alpha?: boolean; eggMove?: string }, name?: string): { hp: number; atk: number; def: number; spd: number; work: number } {
+export const WORLD_PAL_MAX_LEVEL = 100;
+export const PALACE_PAL_LEVEL = 255;
+export const PALACE_STAT_MULT = 100000;
+export const PALACE_WORK_MAX = 10;
+
+export function palStats(p: { speciesId: string; level: number; traits: string[]; elements?: Element[]; alpha?: boolean; eggMove?: string; palace?: boolean }, name?: string): { hp: number; atk: number; def: number; spd: number; work: number } {
   const sp = PAL_BY_ID[p.speciesId] || PAL_SPECIES[0];
   const l = Math.max(1, p.level);
   const mult = 1 + (l - 1) * 0.09;
@@ -246,6 +251,7 @@ export function palStats(p: { speciesId: string; level: number; traits: string[]
   const EGG_STAT: Record<string, [number, number, number, number]> = { flame_burst: [1, 1.25, 1, 1], stone_skin: [1, 1, 1.2, 1], wind_step: [1, 1, 1, 1.15], verdant_aura: [1.18, 1, 1, 1] };
   const em = p.eggMove ? EGG_STAT[p.eggMove] : undefined;
   if (em) { hp *= em[0]; atk *= em[1]; def *= em[2]; spd *= em[3]; }
+  if (p.palace) { hp *= PALACE_STAT_MULT; atk *= PALACE_STAT_MULT; def *= PALACE_STAT_MULT; spd *= PALACE_STAT_MULT; work *= PALACE_STAT_MULT; }
   return { hp: Math.round(hp), atk: Math.round(atk * 10) / 10, def: Math.round(def * 10) / 10, spd: Math.round(spd * 100) / 100, work: Math.round(work * 100) / 100 };
 }
 

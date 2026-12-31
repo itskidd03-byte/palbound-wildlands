@@ -3,11 +3,13 @@ import {
   B, BLOCKS, ITEMS, ITEM_IDS, RECIPES, RECIPE_MAP, BUILD_ENTRIES, STRUCTURE_DEFS, STRUCTURE_LIST, BIOMES, BIOME_BY_KEY,
   ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES, BASE_LEVELS, baseLevelDef, parseCost, payFromMap, itemName, isSolidBlock,
   DAY_LENGTH, SEA_LEVEL, WORLD_SIZE, WORLD_HEIGHT, SAVE_KEY, QUALITY_SETTINGS, OBJECTIVES, TOOL_TIER_NAMES,
-  BAG_TIERS, bagTierDef, repairCostFor, itemRarity, nextToolId, toolUpgradeCost, toolSalvageItems,
+  BAG_TIERS, bagTierDef, bagSlotsTotal, repairCostFor, itemRarity, nextToolId, toolUpgradeCost, toolSalvageItems,
+  GOLDEN_CHEST_TYPE, isStorageChestType,
   type BuildEntry, type Recipe, type ToolDef, type StructureDef, type BlockDef,
 } from './data';
 import {
   PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY, registerHybridSpecies, palWorks,
+  WORLD_PAL_MAX_LEVEL, PALACE_PAL_LEVEL, PALACE_WORK_MAX,
   type PalSpecies, type MountKind,
 } from './paldata';
 import { breedOffspring, MUTATION_BY_ID } from './genetics';
@@ -1537,8 +1539,7 @@ export class Game {
     if (type === 'loot_cache') return 'Search';
     if (type === 'battery_bank') return 'Load battery';
     if (type === 'pal_charger') return 'Electrify Pals';
-    if (type === 'storage_chest') return 'Open';
-    if (ECON.econIsChestType(type)) return 'Open';
+    if (isStorageChestType(type)) return 'Open';
     if (type === 'market_stall') return 'Market';
     if (type === 'trade_post') return 'Trade routes';
     if (ECON.econIsPieceType(type) || type === 'prefab_cottage' || type === 'prefab_tower') return 'Manage';
@@ -1916,7 +1917,7 @@ export class Game {
       const data: StructureData = { id: uid(), type: pl.id, x: pl.tx, y: pl.ty, z: pl.tz, rot: pl.rot, baseId };
       if (pl.id === 'farm_plot') { data.planted = false; data.crop = 0; data.cropKey = FARM_CROPS[0].key; data.progress = 0; }
       if (pl.id === 'battery_bank') { data.batteries = 2; data.charge = 0; }
-      if (pl.id === 'storage_chest' || ECON.econIsChestType(pl.id)) data.timers = {};
+      if (isStorageChestType(pl.id)) data.timers = {};
       if (pl.id === 'market_stall' || pl.id === 'trade_post') { data.stock = {}; data.timers = {}; data.status = pl.id === 'trade_post' ? 'No trade route' : 'Stock goods and assign a human merchant'; }
       if (ECON.econIsPieceType(pl.id)) this.unlock('building_piece');
       if (isMineType(pl.id)) {
@@ -2275,7 +2276,7 @@ export class Game {
     if (!payFromMap(next.cost, st.inv)) { this.throttledToast(`Missing materials for the ${next.name}.`, 'bagcost'); this.audio.error(); return; }
     st.bagTier = next.tier;
     this.audio.craft();
-    this.ui.toast(`Bag upgraded: ${next.name}. It now shows ${next.slots} slots per page.`, 'good');
+    this.ui.toast(`Bag upgraded: ${next.name}. It now shows ${bagSlotsTotal(st)} slots per page.`, 'good');
     this.ui.refreshIfOpen();
     this.saveGame(false);
   }
@@ -2283,7 +2284,7 @@ export class Game {
   // ---- Storage chests ---------------------------------------------------------
   chestDeposit(chestId: string, item: string, qty: number): void {
     const s = this.structs.get(chestId); const def = ITEMS[item];
-    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type)) || !def) return;
+    if (!s || !isStorageChestType(s.data.type) || !def) return;
     const have = this.state.inv[item] || 0;
     if (have <= 0) return;
     const n = Math.max(1, Math.min(have, Math.floor(qty) || 1));
@@ -2299,7 +2300,7 @@ export class Game {
 
   chestDepositMaterials(chestId: string): void {
     const s = this.structs.get(chestId);
-    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type))) return;
+    if (!s || !isStorageChestType(s.data.type)) return;
     let moved = 0, kinds = 0;
     for (const [id, n] of Object.entries({ ...this.state.inv })) {
       const d = ITEMS[id];
@@ -2317,7 +2318,7 @@ export class Game {
 
   chestWithdraw(chestId: string, item: string, all = false): void {
     const s = this.structs.get(chestId);
-    if (!s || (s.data.type !== 'storage_chest' && !ECON.econIsChestType(s.data.type)) || !s.data.stock) return;
+    if (!s || !isStorageChestType(s.data.type) || !s.data.stock) return;
     const keys = all ? Object.keys(s.data.stock) : [item];
     const got: string[] = []; let rarity = 0; let full = false;
     for (const k of keys) {
@@ -2343,7 +2344,7 @@ export class Game {
     const p = this.state.player;
     let best: StructInst | null = null; let bd = 6.5;
     for (const s of this.structs.values()) {
-      if (s.data.type !== 'storage_chest') continue;
+      if (s.data.type !== 'storage_chest' && s.data.type !== GOLDEN_CHEST_TYPE) continue;
       const d = Math.hypot(s.data.x - p.x, s.data.z - p.z);
       if (d < bd) { bd = d; best = s; }
     }
@@ -2352,7 +2353,7 @@ export class Game {
   }
 
   // ---- Palace cheat ----------------------------------------------------------
-  /** Typing "palace" in the Build search gives every base Pal, every resource in its own full Storage Chest and every technology. */
+  /** Typing "palace" in the Build search gives every base Pal, three stacks of every resource in Golden Chests, every saddle, 90 bag slots and every technology. */
   grantPalace(): void {
     const st = this.state;
     if (!st || !this.world) return;
@@ -2361,31 +2362,50 @@ export class Game {
       return cat === 'resource' || cat === 'block';
     });
 
-    // 1) One Pal of every base species, stored in the Palbox.
-    const owned = new Set(st.pals.map((p) => p.speciesId));
+    // 1) One Palace Pal of every base species: level 255, 100000x stats, max work suitability. Existing species Pals are upgraded.
+    const baseIds = new Set(PAL_SPECIES.map((sp) => sp.id));
+    const owned = new Set<string>();
+    for (const pal of st.pals) {
+      if (!baseIds.has(pal.speciesId) || owned.has(pal.speciesId)) continue;
+      const sp = PAL_SPECIES.find((s) => s.id === pal.speciesId)!;
+      owned.add(sp.id);
+      pal.palace = true; pal.level = PALACE_PAL_LEVEL; pal.xp = 0; pal.workLv = PALACE_WORK_MAX; pal.workXp = 0;
+      pal.traits ||= [];
+      if (!pal.elements?.length) pal.elements = [...sp.elements];
+      const stats = palStats({ speciesId: sp.id, level: PALACE_PAL_LEVEL, traits: pal.traits, elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove, palace: true });
+      pal.maxHp = stats.hp; pal.hp = stats.hp;
+      if (pal.location !== 'box') this.spawnPalEntity(pal, pal.location === 'base');
+    }
     for (let i = 0; i < PAL_SPECIES.length; i++) {
       const sp = PAL_SPECIES[i];
       if (owned.has(sp.id)) continue;
       const traits: string[] = [];
       const elements = [...sp.elements];
-      const stats = palStats({ speciesId: sp.id, level: 50, traits, elements });
+      const stats = palStats({ speciesId: sp.id, level: PALACE_PAL_LEVEL, traits, elements, palace: true });
       st.pals.push({
-        uid: uid(), speciesId: sp.id, name: sp.name, level: 50, xp: 0, hp: stats.hp, maxHp: stats.hp, traits, elements,
-        gender: i % 2 ? 'M' : 'F', morale: 100, hunger: 100, location: 'box', job: 'auto', workLv: 1, workXp: 0,
+        uid: uid(), speciesId: sp.id, name: sp.name, level: PALACE_PAL_LEVEL, xp: 0, hp: stats.hp, maxHp: stats.hp, traits, elements,
+        gender: i % 2 ? 'M' : 'F', morale: 100, hunger: 100, location: 'box', job: 'auto', workLv: PALACE_WORK_MAX, workXp: 0, palace: true,
       });
     }
 
-    // 2) Every resource and block in its own Storage Chest, filled to one full stack.
+    // 2) Every resource and block: three full stacks in its own Golden Chest.
     const byId = new Map(st.structures.map((s) => [s.id, s]));
-    const chestPos = st.structures.filter((s) => s.type === 'storage_chest').map((s) => ({ x: s.x, y: s.y, z: s.z }));
+    const chestPos = st.structures.filter((s) => isStorageChestType(s.type)).map((s) => ({ x: s.x, y: s.y, z: s.z }));
     const missing: { item: string; stack: number }[] = [];
     for (const item of resources) {
       const def = ITEMS[item];
+      const stack = def.stack * 3;
       const old = byId.get(`palace_${item}`);
-      if (old && old.type === 'storage_chest') {
-        old.stock = { [item]: def.stack };
+      if (old && (old.type === 'storage_chest' || old.type === GOLDEN_CHEST_TYPE)) {
+        if (old.type !== GOLDEN_CHEST_TYPE) {
+          const inst = this.structs.get(old.id);
+          if (inst) { inst.obj.removeFromParent(); this.structs.delete(old.id); }
+          old.type = GOLDEN_CHEST_TYPE;
+          this.spawnStructureRuntime(old);
+        }
+        old.stock = { [item]: stack };
         old.timers ||= {};
-      } else missing.push({ item, stack: def.stack });
+      } else missing.push({ item, stack });
     }
     if (missing.length) {
       const p = st.player;
@@ -2418,7 +2438,7 @@ export class Game {
       };
       const place = (cx: number, cz: number, y: number, item: string, stack: number): void => {
         const data: StructureData = {
-          id: `palace_${item}`, type: 'storage_chest', x: cx + 0.5, y, z: cz + 0.5, rot: 0,
+          id: `palace_${item}`, type: GOLDEN_CHEST_TYPE, x: cx + 0.5, y, z: cz + 0.5, rot: 0,
           baseId: this.assignBaseFor(cx + 0.5, cz + 0.5, y), stock: { [item]: stack }, timers: {},
         };
         st.structures.push(data);
@@ -2468,7 +2488,15 @@ export class Game {
       }
     }
 
-    // 3) Unlock every technology.
+    // 3) Every saddle in the bag and 90 extra bag slots.
+    for (const sd of SADDLES) {
+      if (!ITEMS[sd.item]) continue;
+      if ((st.inv[sd.item] || 0) < 1) st.inv[sd.item] = 1;
+      this.markSeen(sd.item);
+    }
+    st.bagBonus = 90;
+
+    // 4) Unlock every technology.
     st.tech = [...new Set([...st.tech, ...TECH_LIST.map((t) => t.id)])];
     st.research = null;
 
@@ -2725,7 +2753,7 @@ export class Game {
     if (type === 'loot_cache') { this.openLoot(s); return; }
     if (type === 'battery_bank') { this.loadBatteryBank(s); return; }
     if (type === 'pal_charger') { this.audio.door(); this.ui.openPanel('charger', { chargerId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
-    if (type === 'storage_chest' || ECON.econIsChestType(type)) { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
+    if (isStorageChestType(type)) { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
     if (type === 'market_stall' || type === 'trade_post') { this.audio.door(); this.ui.openPanel('market', { stallId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (ECON.econIsPieceType(type) || type === 'prefab_cottage' || type === 'prefab_tower') { this.audio.door(); this.ui.openPanel('builder', { structId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'farm_plot') { this.audio.door(); this.ui.openPanel('farm', { farmId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
@@ -3032,7 +3060,7 @@ export class Game {
     if (!sp) return;
     this.removePalMob(pal.uid);
     const elements = (pal.elements && pal.elements.length ? pal.elements : sp.elements) as Element[];
-    const stats = palStats({ speciesId: pal.speciesId, level: pal.level, traits: pal.traits || [], elements, alpha: pal.alpha, eggMove: pal.eggMove }, pal.name);
+    const stats = palStats({ speciesId: pal.speciesId, level: pal.level, traits: pal.traits || [], elements, alpha: pal.alpha, eggMove: pal.eggMove, palace: pal.palace }, pal.name);
     pal.maxHp = stats.hp;
     if (!pal.hp || pal.hp > stats.hp) pal.hp = stats.hp;
     if (pal.hp <= 0) pal.hp = Math.max(1, Math.round(stats.hp * (pal.location === 'base' ? 0.4 : 0.8)));
@@ -3156,7 +3184,7 @@ export class Game {
     }
     this.removeItem('battery', 1); this.removeItem('electric_shard', 2);
     pal.elements = ['electric'];
-    const st = palStats({ speciesId: pal.speciesId, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove }, pal.name);
+    const st = palStats({ speciesId: pal.speciesId, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove, palace: pal.palace }, pal.name);
     pal.maxHp = st.hp;
     if (pal.hp > pal.maxHp) pal.hp = pal.maxHp;
     if (pal.hp <= 0) pal.hp = pal.maxHp;
@@ -3268,7 +3296,7 @@ export class Game {
     const dexReg = PALDEX.paldexBred(this.state, sp, { parents: [a.speciesId, b.speciesId], traits: res.traits, eggMove: res.eggMove, mutations: res.mutations, facility: s.data.type });
     const egg: EggData = {
       id: uid(), speciesId: sp.id, elements: res.elements, traits: res.traits,
-      level: Math.max(1, Math.floor(((a.level + b.level) / 2) * 0.8) + 1),
+      level: Math.min(WORLD_PAL_MAX_LEVEL, Math.max(1, Math.floor(((a.level + b.level) / 2) * 0.8) + 1)),
       readyAt: this.state.worldTime + sEggHatchSec(this.state),
       parentNames: [`${this.palDisplayName(a)} Lv.${a.level}`, `${this.palDisplayName(b)} Lv.${b.level}`],
       eggMove: res.eggMove, generation: res.generation, mutations: res.mutations, facility: s.data.type, hybrid: true,
@@ -3409,11 +3437,11 @@ export class Game {
       if (!sp) { if (opts.x !== undefined) return null; continue; }
       const distFromSpawn = Math.hypot(x - this.world.spawn.x, z - this.world.spawn.z);
       let level = opts.level ?? (2 + Math.floor(distFromSpawn / 46) + Math.floor(this.dayNumber * 0.65) + Math.floor(Math.random() * 3));
-      level = clamp(level, 2, 60);
+      level = clamp(level, 2, WORLD_PAL_MAX_LEVEL);
       // boss difficulty setting: 0 disables bosses, 50 = standard, 100 = very strong
       const bossAllowed = wsVal(this.state, 'bossDifficulty') > 0;
       const boss = bossAllowed && (opts.boss ?? ((sp.rarity === 3 && Math.random() < 0.5) || (this.dayNumber >= 2 && Math.random() < 0.014)));
-      if (boss && opts.level === undefined) level = Math.min(62, level + 4);
+      if (boss && opts.level === undefined) level = Math.min(WORLD_PAL_MAX_LEVEL, level + 4);
       const stats = palStats({ speciesId: sp.id, level, traits: [] });
       const bossMul = sBossMul(this.state);
       const bosss = boss ? (sp.rarity === 3 ? 2.8 : 3.4) * bossMul : opts.baby ? 0.55 : 1;
@@ -4173,9 +4201,10 @@ export class Game {
           for (const w of workers) {
             w.pal.xp += 2 * (techUnlocked(this.state, 'pal_combat_training') ? 1.5 : 1);
             let need = 60 + (w.pal.level - 1) * 45;
-            if (w.pal.xp >= need) {
+            const lvlCap = w.pal.palace ? PALACE_PAL_LEVEL : WORLD_PAL_MAX_LEVEL;
+            if (w.pal.xp >= need && w.pal.level < lvlCap) {
               w.pal.xp -= need; w.pal.level++;
-              const st = palStats({ speciesId: w.pal.speciesId, level: w.pal.level, traits: w.pal.traits, elements: w.pal.elements, alpha: w.pal.alpha, eggMove: w.pal.eggMove });
+              const st = palStats({ speciesId: w.pal.speciesId, level: w.pal.level, traits: w.pal.traits, elements: w.pal.elements, alpha: w.pal.alpha, eggMove: w.pal.eggMove, palace: w.pal.palace });
               w.pal.maxHp = st.hp; w.mob.maxHp = st.hp; w.mob.level = w.pal.level; w.mob.atk = st.atk; w.mob.def = st.def;
               w.pal.hp = Math.min(st.hp, w.mob.hp + Math.round(st.hp * 0.2)); w.mob.hp = w.pal.hp;
               this.ui.toast(`${this.palDisplayName(w.pal)} trained to level ${w.pal.level}!`, 'good');
@@ -4888,7 +4917,7 @@ export class Game {
     this.structs.delete(id);
     this.structHp.delete(id);
     this.state.structures = this.state.structures.filter(s => s.id !== id);
-    if (data.type === 'storage_chest' && data.stock && Object.keys(data.stock).length) {
+    if (isStorageChestType(data.type) && data.stock && Object.keys(data.stock).length) {
       this.spawnLootBag({ ...data.stock }, data.x, data.y + 0.05, data.z);
       this.ui.toast('The chest broke! Its contents dropped as a loot bag.', 'error');
     }

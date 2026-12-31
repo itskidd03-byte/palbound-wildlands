@@ -35,6 +35,8 @@ export interface PalInstance {
   // follow-up expansion: work skill, egg moves and Alpha status
   workLv?: number;
   workXp?: number;
+  /** Palace cheat Pal: level 255, 100000x stats and max work suitability. */
+  palace?: boolean;
   eggMove?: string;
   alpha?: boolean;
   // genetics expansion: mutations carried by hatched/captured hybrids
@@ -207,6 +209,8 @@ export interface GameState {
   companionCmd: 'follow' | 'stay' | 'attack';
   // bag and looting expansion
   bagTier: number;
+  /** Extra bag slots on top of the bag tier (Palace cheat gives 90). */
+  bagBonus?: number;
   bagOrder: string[];
   seenItems: string[];
   newItems: string[];

@@ -562,7 +562,15 @@ for (const s of ECON_STRUCTURES) {
     station: s.station as StationType | undefined, work: s.work as Job[] | undefined,
   }));
 }
-export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
+export const GOLDEN_CHEST_TYPE = 'golden_chest';
+/** True for every storage chest, including Golden Chests and economy chest pieces. */
+export function isStorageChestType(type: string): boolean {
+  return type === 'storage_chest' || type === GOLDEN_CHEST_TYPE || /^piece_.*_(chest|container)$/.test(type);
+}
+export const STRUCTURE_DEFS: Record<string, StructureDef> = {
+  ...Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s])),
+  golden_chest: sdef(GOLDEN_CHEST_TYPE, 'Golden Chest', 'Storage', [W(6), { item: 'planks', count: 4 }], 'chest', '#c9982e', '#ffe680', 'A gleaming golden chest. Holds three full stacks of a resource placed by the Palace gift.', {}),
+};
 
 export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Oak', 'Pine', 'Birch', 'Jungle', 'Darkwood', 'Ancient', 'Stone', 'Cobblestone', 'Smooth Stone', 'Stone Bricks', 'Concrete', 'Marble', 'Slate', 'Metal', 'Copper', 'Iron', 'Silver', 'Gold', 'Steel', 'Platinum', 'Pal Alloy', 'Advanced', 'Luxury', 'Glass', 'Brick', 'Earth', 'Buildings', 'Decoration', 'Production', 'Economy', 'Crew', 'Pal', 'Farming', 'Breeding', 'Automation', 'Power', 'Mining', 'Defense', 'Storage'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
@@ -647,6 +655,9 @@ export const BAG_TIERS: BagTierDef[] = [
 ];
 export function bagTierDef(tier: number): BagTierDef { return BAG_TIERS[Math.max(0, Math.min(BAG_TIERS.length - 1, (tier || 1) - 1))]; }
 export function bagSlotsFor(tier: number): number { return bagTierDef(tier).slots; }
+export function bagSlotsTotal(st: { bagTier?: number; bagBonus?: number }): number {
+  return bagSlotsFor(st.bagTier || 1) + Math.max(0, Math.floor(st.bagBonus || 0));
+}
 
 export const RARITY_COLORS = ['#cfe0ec', '#8be8a8', '#73c4ff', '#ffbf5c', '#ff7ad9'];
 export const RARITY_NAMES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];

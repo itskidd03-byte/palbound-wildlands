@@ -2,7 +2,7 @@ import type { UI } from './ui';
 import {
   ITEMS, RECIPES, BUILD_ENTRIES, BUILD_CATEGORIES, STRUCTURE_DEFS, ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES,
   BASE_LEVELS, baseLevelDef, parseCost, itemName, countLogs, QUALITY_SETTINGS, type Recipe,
-  BAG_TIERS, bagTierDef, bagSlotsFor, itemRarity, RARITY_COLORS, RARITY_NAMES, repairCostFor, isLogItem, RECIPE_MAP, type ItemDef,
+  BAG_TIERS, bagTierDef, bagSlotsTotal, isStorageChestType, itemRarity, RARITY_COLORS, RARITY_NAMES, repairCostFor, isLogItem, RECIPE_MAP, type ItemDef,
   TOOL_TIER_NAMES, nextToolId, prevToolId, toolUpgradeCost, toolSalvageItems,
 } from '../data';
 import {
@@ -17,7 +17,7 @@ import {
 } from '../paldata';
 import { icon, palIcon } from './icons';
 import { TRADER_DEFS, traderAccepts, itemValue, mineWorkerCap, type TraderKind } from '../social';
-import { EGG_MOVES, eggMoveName, palWorkLv, palWorkMult, workXpNeed, repBuyMul, repSellMul, repInfo, marketOf, seasonOf, seasonDayOf, REP_MAX } from '../expansions';
+import { EGG_MOVES, eggMoveName, palWorkMax, palWorkLv, palWorkMult, workXpNeed, repBuyMul, repSellMul, repInfo, marketOf, seasonOf, seasonDayOf, REP_MAX } from '../expansions';
 import { encodeSeedCode } from '../save';
 import { villageReport, ROLE_LABEL, orderOf, traderPoiId, repOf } from '../expansions-runtime';
 import type { PalInstance, StructureData, IconShape, Cost } from '../types';
@@ -259,7 +259,7 @@ function buildPanel(ui: UI): string {
 function palCard(ui: UI, pal: PalInstance): string {
   const g = ui.game, sp = PAL_BY_ID[pal.speciesId];
   if (!sp) return '';
-  const st = palStats({ speciesId: sp.id, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove }, pal.name);
+  const st = palStats({ speciesId: sp.id, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove, palace: pal.palace }, pal.name);
   const maxHp = Math.max(pal.maxHp || st.hp, 1);
   const hpPct = (pal.hp / maxHp) * 100;
   const bases = g.state.bases;
@@ -273,7 +273,8 @@ function palCard(ui: UI, pal: PalInstance): string {
   const mob = g.palMobs.get(pal.uid);
   const curRole = (mob?.quickRole || 'auto') as string;
   const wLv = palWorkLv(pal);
-  const wPct = wLv >= 5 ? 100 : ((pal.workXp || 0) / workXpNeed(wLv)) * 100;
+  const wMax = palWorkMax(pal);
+  const wPct = wLv >= wMax ? 100 : ((pal.workXp || 0) / workXpNeed(wLv)) * 100;
   const roleRow = pal.location === 'base'
     ? `<div class="role-row"><span class="muted small">Quick role</span>${['mine', 'farm', 'haul', 'guard', 'auto'].map(r => `<button class="btn tiny ${curRole === r ? 'on' : ''}" data-action="pal_role" data-arg="${pal.uid}|${r}">${esc(ROLE_LABEL[r])}</button>`).join('')}</div>`
     : '';
@@ -306,7 +307,7 @@ function palCard(ui: UI, pal: PalInstance): string {
       <div class="bar-row"><span>HP</span>${bar(hpPct, hpPct < 30 ? 'red' : 'green')}<em>${Math.ceil(pal.hp)}/${maxHp}</em></div>
       <div class="bar-row"><span>Morale</span>${bar(pal.morale, 'gold')}<em>${Math.round(pal.morale)}%</em></div>
       <div class="bar-row"><span>Hunger</span>${bar(pal.hunger, 'orange')}<em>${Math.round(pal.hunger)}%</em></div>
-      <div class="bar-row"><span>Work Lv</span>${bar(wPct, 'cyan')}<em>Lv.${wLv} · ×${palWorkMult(pal).toFixed(2)}${wLv < 5 ? '' : ' max'}</em></div>
+      <div class="bar-row"><span>Work Lv</span>${bar(wPct, 'cyan')}<em>Lv.${wLv}/${wMax} · ×${palWorkMult(pal).toFixed(2)}${wLv < wMax ? '' : ' max'}</em></div>
     </div>
     <div class="pal-stats"><span>ATK <b>${st.atk}</b></span><span>DEF <b>${st.def}</b></span><span>SPD <b>${st.spd}</b></span><span>WORK <b>${st.work}</b></span></div>
     <div class="pal-jobs" title="Base work abilities">${palJobs.map(j => `<span class="trait job">${esc(JOB_NAMES[j] || j)}</span>`).join('')}</div>
@@ -674,7 +675,7 @@ function bagIds(ui: UI): string[] {
 function nearRepairStation(ui: UI): boolean { return g_stationNear(ui, 'anvil') || g_stationNear(ui, 'workbench'); }
 function nearChest(ui: UI): boolean {
   const g = ui.game, p = g.state.player;
-  for (const s of g.structs.values()) if (s.data.type === 'storage_chest' && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5) return true;
+  for (const s of g.structs.values()) if (isStorageChestType(s.data.type) && Math.hypot(s.data.x - p.x, s.data.z - p.z) <= 6.5) return true;
   return false;
 }
 function fmtTime(sec: number): string {
@@ -685,7 +686,7 @@ function fmtTime(sec: number): string {
 function bagPanel(ui: UI): string {
   const g = ui.game, st = g.state, inv = st.inv;
   const ids = bagIds(ui);
-  const slots = bagSlotsFor(st.bagTier || 1);
+  const slots = bagSlotsTotal(st);
   const tierIdx = Math.max(0, Math.min(2, (st.bagTier || 1) - 1));
   const pages = Math.max(1, Math.ceil(ids.length / slots));
   const page = Math.max(0, Math.min(ui.bagPage, pages - 1));
@@ -849,8 +850,8 @@ function bagPanel(ui: UI): string {
   let upgradeHtml = '';
   if (nextTier) {
     const ok = parseCost(nextTier.cost, inv).ok;
-    upgradeHtml = `<div class="bag-upgrade"><div><b>Upgrade bag: ${esc(nextTier.name)}</b><small>${curTier.slots} → ${nextTier.slots} slots per page · keeps every item</small></div><div class="cost-row">${costChips(nextTier.cost, inv, true)}</div><button class="btn tiny ${ok ? 'gold' : 'ghost'}" data-action="bag_upgrade" ${ok ? '' : 'disabled'}>${ok ? 'Upgrade bag' : 'Missing materials'}</button></div>`;
-  } else upgradeHtml = `<div class="bag-upgrade maxed"><b>${esc(curTier.name)} · ${curTier.slots} slots per page — maximum tier</b><small>Every item kind stays in your bag; extra kinds page over automatically.</small></div>`;
+    upgradeHtml = `<div class="bag-upgrade"><div><b>Upgrade bag: ${esc(nextTier.name)}</b><small>${slots} → ${nextTier.slots + Math.max(0, Math.floor(st.bagBonus || 0))} slots per page · keeps every item</small></div><div class="cost-row">${costChips(nextTier.cost, inv, true)}</div><button class="btn tiny ${ok ? 'gold' : 'ghost'}" data-action="bag_upgrade" ${ok ? '' : 'disabled'}>${ok ? 'Upgrade bag' : 'Missing materials'}</button></div>`;
+  } else upgradeHtml = `<div class="bag-upgrade maxed"><b>${esc(curTier.name)} · ${slots} slots per page — maximum tier</b><small>Every item kind stays in your bag; extra kinds page over automatically.</small></div>`;
 
   const log = ui.lootLog.slice(-9).reverse();
   const logHtml = `<div class="loot-log-wrap"><div class="loot-log-head"><h4 class="sec-title">Recent loot <small>${RARITY_NAMES.map((n, i) => `<span style="color:${RARITY_COLORS[i]}">${n}</span>`).join(' · ')}</small></h4>${log.length ? '<button class="btn tiny ghost" data-action="log_clear">Clear</button>' : ''}</div><div class="loot-log">${log.length ? log.map(e => `<span class="loot-log-row" style="color:${RARITY_COLORS[e.rarity] || '#dbeefb'}">${esc(e.text)}</span>`).join('') : '<span class="muted small">No loot yet. Search a cache, defeat enemies or collect a loot bag.</span>'}</div></div>`;
@@ -897,12 +898,13 @@ function lootPanel(ui: UI): string {
 
 function chestPanel(ui: UI): string {
   const g = ui.game, st = g.state;
-  const s = st.structures.find(x => x.id === ui.activeChestId && (x.type === 'storage_chest' || /^piece_.*_(chest|container)$/.test(x.type)));
+  const s = st.structures.find(x => x.id === ui.activeChestId && isStorageChestType(x.type));
   if (!s) return `<div class="empty">This chest is gone.</div>`;
   s.stock ||= {};
   const stock = Object.entries(s.stock).filter(([k, n]) => n > 0 && ITEMS[k]).sort((a, b) => itemRarity(b[0]) - itemRarity(a[0]) || b[1] - a[1]);
   const bagIdsSorted = Object.keys(st.inv).filter(k => (st.inv[k] || 0) > 0 && ITEMS[k]).sort((a, b) => (BAG_ORDER[ITEMS[a].category] ?? 9) - (BAG_ORDER[ITEMS[b].category] ?? 9) || ITEMS[a].name.localeCompare(ITEMS[b].name));
   const chestTotal = stock.reduce((a, [, n]) => a + n, 0);
+  const stackCount = stock.reduce((a, [k, n]) => a + Math.ceil(n / Math.max(1, ITEMS[k]?.stack || 1)), 0);
   const takeRows = stock.length ? stock.map(([k, n]) => {
     const d = ITEMS[k], r = itemRarity(k), space = Math.max(0, d.stack - (st.inv[k] || 0));
     return `<div class="loot-row" style="--rar:${RARITY_COLORS[r]}"><span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span><div class="loot-mid"><b>${esc(d.name)}</b><small>${space > 0 ? `Take up to ${Math.min(space, n)}` : 'Bag stack full'}</small></div><span class="loot-count">×${n}</span><button class="btn tiny ${space > 0 ? 'primary' : 'ghost'}" data-action="chest_take" data-arg="${s.id}|${k}" ${space > 0 ? '' : 'disabled'}>Take</button></div>`;
@@ -911,7 +913,7 @@ function chestPanel(ui: UI): string {
     const d = ITEMS[k], n = st.inv[k] || 0;
     return `<div class="loot-row"><span class="loot-ico">${icon(d.shape, d.c1, d.c2)}</span><div class="loot-mid"><b>${esc(d.name)} ×${n}</b><small>${CAT_LABEL[d.category] || d.category}</small></div><button class="btn tiny" data-action="chest_store" data-arg="${s.id}|${k}|all">Store stack</button></div>`;
   }).join('') : '<div class="empty small">Your bag is empty.</div>';
-  return `<div class="loot-hero"><div><b>${esc(STRUCTURE_DEFS[s.type]?.name || 'Storage Chest')}</b><small>${stock.length} stacks · ${chestTotal} items stored. Press E on the chest to open it. If the chest breaks, its contents drop as a loot bag.</small></div><div class="bag-actions"><button class="btn small gold" data-action="chest_take_all" data-arg="${s.id}" ${stock.length ? '' : 'disabled'}>Take all</button><button class="btn small cyan" data-action="chest_store_materials" data-arg="${s.id}">Store all materials</button></div></div>
+  return `<div class="loot-hero"><div><b>${esc(STRUCTURE_DEFS[s.type]?.name || 'Storage Chest')}</b><small>${stackCount} stacks · ${chestTotal} items stored. Press E on the chest to open it. If the chest breaks, its contents drop as a loot bag.</small></div><div class="bag-actions"><button class="btn small gold" data-action="chest_take_all" data-arg="${s.id}" ${stock.length ? '' : 'disabled'}>Take all</button><button class="btn small cyan" data-action="chest_store_materials" data-arg="${s.id}">Store all materials</button></div></div>
     <h4 class="sec-title">In the chest <small>Take up to your stack limit; extra items stay in the chest.</small></h4>
     <div class="loot-list">${takeRows}</div>
     <h4 class="sec-title">Your bag <small>Store a whole stack per click, or store every resource and block at once.</small></h4>
@@ -1285,7 +1287,7 @@ function helpPanel(_ui: UI): string {
 export function renderPanelContent(ui: UI): { title: string; sub: string; body: string } {
   switch (ui.panel) {
     case 'bag': {
-      const slots = bagSlotsFor(ui.game.state.bagTier || 1);
+      const slots = bagSlotsTotal(ui.game.state);
       return { title: 'Inventory Bag', sub: `${slots} slots per page · search, sort, split, repair and upgrade`, body: bagPanel(ui) };
     }
     case 'loot': {

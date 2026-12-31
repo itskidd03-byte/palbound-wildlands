@@ -146,7 +146,8 @@ export const ALPHA_MOVE_BY_ELEMENT: Record<Element, string> = {
 };
 export const ALPHA_STAT_MULT = 1.12;
 export function eggMoveName(id: string | undefined): string { return id && EGG_MOVES[id] ? EGG_MOVES[id].name : ''; }
-export function palWorkLv(pal: PalInstance): number { return Math.max(1, Math.min(5, Math.floor(pal.workLv || 1))); }
+export function palWorkMax(pal: PalInstance): number { return pal.palace ? 10 : 5; }
+export function palWorkLv(pal: PalInstance): number { return Math.max(1, Math.min(palWorkMax(pal), Math.floor(pal.workLv || 1))); }
 export function palWorkMult(pal: PalInstance): number { return 1 + 0.12 * (palWorkLv(pal) - 1); }
 export function workXpNeed(level: number): number { return 40 + (Math.max(1, level) - 1) * 35; }
 export function applyPalStatMods(pal: { alpha?: boolean; eggMove?: string }, st: { hp: number; atk: number; def: number; spd: number; work: number }): { hp: number; atk: number; def: number; spd: number; work: number } {

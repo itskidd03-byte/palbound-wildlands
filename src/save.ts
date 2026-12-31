@@ -1,4 +1,4 @@
-import { DAY_LENGTH, SAVE_KEY } from './data';
+import { DAY_LENGTH, SAVE_KEY, isStorageChestType } from './data';
 import type { GameState, Quality } from './types';
 import { defaultWorldSettings, normalizeWorldSettings, starterTechIds, TECH_DEFS, techForStructure, techForItem } from './frontier';
 import { registerHybridSpecies } from './paldata';
@@ -63,6 +63,7 @@ export function createNewState(seed: number, quality: Quality, spawn: { x: numbe
     seenTips: [],
     companionCmd: 'follow',
     bagTier: 1,
+    bagBonus: 0,
     bagOrder: [],
     seenItems: ['basic_sphere', 'berries'],
     newItems: [],
@@ -105,6 +106,7 @@ export function normalizeState(s: GameState): GameState {
   s.companionCmd = s.companionCmd === 'stay' || s.companionCmd === 'attack' ? s.companionCmd : 'follow';
   // bag and looting expansion migrations: old saves keep every item and stay on the 20-slot tier
   s.bagTier = Number.isFinite(s.bagTier) ? Math.max(1, Math.min(3, Math.floor(s.bagTier as number))) : 1;
+  s.bagBonus = Number.isFinite(s.bagBonus) ? Math.max(0, Math.floor(s.bagBonus as number)) : 0;
   s.bagOrder = Array.isArray(s.bagOrder) ? s.bagOrder : [];
   s.groundLoot = Array.isArray(s.groundLoot) ? s.groundLoot : [];
   if (!Array.isArray(s.seenItems)) s.seenItems = Object.keys(s.inv || {});
@@ -141,7 +143,7 @@ export function normalizeState(s: GameState): GameState {
   // 5) food spoilage timers and legacy structure / base fields
   s.foodTimers = (s.foodTimers && typeof s.foodTimers === 'object') ? s.foodTimers : {};
   for (const b of s.bases || []) { b.stockTimers ||= {}; b.eggs ||= []; }
-  for (const st of s.structures || []) { if (st.type === 'storage_chest') st.timers ||= {}; }
+  for (const st of s.structures || []) { if (isStorageChestType(st.type)) st.timers ||= {}; }
   s.stats.hybridsBred = typeof s.stats.hybridsBred === 'number' ? s.stats.hybridsBred : 0;
   // ---- economy, jewelry and human workforce expansion migrations ----
   s.equipment ||= { armor: null };
