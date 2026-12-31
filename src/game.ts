@@ -7,7 +7,7 @@ import {
   type BuildEntry, type Recipe, type ToolDef, type StructureDef, type BlockDef,
 } from './data';
 import {
-  PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY, registerHybridSpecies,
+  PAL_SPECIES, PAL_BY_ID, PAL_TRAITS, TRAIT_BY_ID, pickWildSpecies, palStats, palDrops, PAL_RARITY, registerHybridSpecies, palWorks,
   type PalSpecies, type MountKind,
 } from './paldata';
 import { breedOffspring, MUTATION_BY_ID } from './genetics';
@@ -50,6 +50,8 @@ const CAM_MIN_ORBIT_PITCH = 0.12;
 const MINE_SNAP_CONE = 0.24;
 const MINE_SNAP_MAX_YAW = 0.6;
 const MINE_SNAP_MAX_PITCH = 0.45;
+const BATTERY_POWER_SECONDS = 300;
+const BATTERY_BANK_MAX = 8;
 const ELEMENT_LIST = ['grass', 'fire', 'water', 'earth', 'electric', 'ice', 'dark', 'flying', 'neutral'] as const;
 
 interface Mob {
@@ -188,7 +190,7 @@ export class Game {
   private targetColor = '';
   private targetText = '';
   private promptText: string | null = null;
-  placing: { kind: 'block' | 'structure'; id: string; rot: number; entry: BuildEntry; ghost: THREE.Object3D; ghostMat: THREE.MeshBasicMaterial; valid: boolean; tx: number; ty: number; tz: number; px: number; pz: number } | null = null;
+  placing: { kind: 'block' | 'structure'; id: string; rot: number; entry: BuildEntry; ghost: THREE.Object3D; ghostMat: THREE.MeshBasicMaterial; valid: boolean; tx: number; ty: number; tz: number; px: number; pz: number; movingId?: string } | null = null;
   mining = { key: '', progress: 0, total: 1, hitSoundT: 0, particleT: 0 };
   crafting: { recipeId: string; start: number; end: number } | null = null;
   playerVel = new THREE.Vector3();
@@ -1533,6 +1535,8 @@ export class Game {
     if (isMineType(type)) return 'Inspect';
     if (type === 'palbox') return 'Open';
     if (type === 'loot_cache') return 'Search';
+    if (type === 'battery_bank') return 'Load battery';
+    if (type === 'pal_charger') return 'Electrify Pals';
     if (type === 'storage_chest') return 'Open';
     if (ECON.econIsChestType(type)) return 'Open';
     if (type === 'market_stall') return 'Market';
@@ -1784,6 +1788,50 @@ export class Game {
     this.audio.click();
   }
 
+  /** Pick up a placed structure and put it down in a new spot. No materials are spent. */
+  startMovingStructure(structId: string): void {
+    if (this.mode !== 'playing' || !this.world) return;
+    const inst = this.structs.get(structId);
+    if (!inst) return;
+    const data = inst.data;
+    if (data.type === 'palbox') { this.throttledToast('The Palbox cannot be moved.', 'nomove'); this.audio.error(); return; }
+    if (data.type === 'loot_cache') { this.throttledToast('Caches cannot be moved.', 'nomove'); return; }
+    const entry = BUILD_ENTRIES.find(e => e.kind === 'structure' && e.id === data.type);
+    if (!entry) { this.throttledToast('This structure cannot be moved.', 'nomove'); return; }
+    if (this.ui.modalOpen) this.ui.closePanel();
+    this.cancelPlacing();
+    const obj = buildStructureModel(data.type, { tier: data.tier, opened: data.opened });
+    const g = makeGhost(obj, '#7fe7ff');
+    obj.visible = false;
+    this.scene.add(obj);
+    this.placing = { kind: 'structure', id: data.type, rot: data.rot || 0, entry, ghost: obj, ghostMat: g.material, valid: false, tx: 0, ty: 0, tz: 0, px: 0, pz: 0, movingId: data.id };
+    this.throttledToast(`Moving ${STRUCTURE_DEFS[data.type]?.name || data.type}: aim at a new spot, PLACE / left click to set it down, R to rotate, Esc / B to cancel.`, 'movetip', 2600, 'info');
+    this.audio.click();
+    this.ui.refreshIfOpen();
+  }
+
+  /** Puts a moved structure down at the previewed spot and keeps all its contents and tier. */
+  private finishMovingStructure(pl: NonNullable<Game['placing']>): void {
+    const id = pl.movingId!;
+    const inst = this.structs.get(id);
+    const data = this.state.structures.find(s => s.id === id);
+    if (!inst || !data) { this.cancelPlacing(); return; }
+    const name = STRUCTURE_DEFS[data.type]?.name || data.type;
+    data.x = pl.tx; data.y = pl.ty; data.z = pl.tz; data.rot = pl.rot;
+    data.baseId = this.assignBaseFor(pl.tx, pl.tz, pl.ty);
+    inst.obj.removeFromParent();
+    delete inst.obj.userData.anim;
+    this.structs.delete(id);
+    this.spawnStructureRuntime(data);
+    // Pals that worked here walk to the new spot.
+    for (const m of this.palMobs.values()) if (m.stationId === id) { m.stationId = undefined; m.state = 'idle'; m.thinkTimer = 0; }
+    this.audio.place();
+    this.burst(pl.tx, pl.ty + 0.6, pl.tz, '#9fe8ff', 5, 1.8, 0.35);
+    this.ui.toast(`Moved ${name}.`, 'good');
+    this.saveGame(false);
+    this.cancelPlacing();
+  }
+
   private updatePlacing(): void {
     const pl = this.placing;
     if (!pl) return;
@@ -1791,7 +1839,7 @@ export class Game {
     if (!hit) { pl.ghost.visible = false; pl.valid = false; return; }
     const p = this.state.player;
     const afford = parseCost(pl.entry.cost, this.state.inv).ok;
-    let valid = afford;
+    let valid = pl.movingId ? true : afford;
     if (pl.kind === 'block') {
       const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
       pl.tx = tx; pl.ty = ty; pl.tz = tz; pl.px = tx; pl.pz = tz;
@@ -1817,9 +1865,10 @@ export class Game {
       // distance to player and other structures
       if (Math.hypot(ax - p.x, az - p.z) > 6.8 || Math.abs(baseY - p.y) > 5.5) valid = false;
       for (const s of this.structs.values()) {
-        if (s.data.type === 'loot_cache') continue;
+        if (s.data.type === 'loot_cache' || s.data.id === pl.movingId) continue;
         if (Math.hypot(s.data.x - ax, s.data.z - az) < 1.15 && Math.abs(s.data.y - baseY) < 1.8) { valid = false; break; }
       }
+      if (pl.id === 'battery_bank' && !this.assignBaseFor(ax, az, baseY)) valid = false;
       if (pl.id === 'palbox') {
         if (this.state.bases.length >= 4) { valid = false; }
         for (const b of this.state.bases) if (Math.hypot(b.x - ax, b.z - az) < 17) { valid = false; break; }
@@ -1854,6 +1903,7 @@ export class Game {
   placeCurrent(): void {
     const pl = this.placing;
     if (!pl || !pl.valid) { if (pl) { this.audio.error(); this.throttledToast(isMineType(pl.id) && pl.kind === 'structure' ? 'Resource mines need flat ground inside a Palbox territory and, for ore mines, a matching deposit within 7 blocks.' : 'Cannot place there. Check ground, distance and materials.', 'placefail'); } return; }
+    if (pl.movingId) { this.finishMovingStructure(pl); return; }
     if (!payFromMap(pl.entry.cost, this.state.inv)) { this.throttledToast('Missing materials.', 'placefail'); return; }
     this.syncHotbarEmpty();
     if (pl.kind === 'block') {
@@ -1865,6 +1915,7 @@ export class Game {
       } else baseId = this.assignBaseFor(pl.tx, pl.tz, pl.ty);
       const data: StructureData = { id: uid(), type: pl.id, x: pl.tx, y: pl.ty, z: pl.tz, rot: pl.rot, baseId };
       if (pl.id === 'farm_plot') { data.planted = false; data.crop = 0; data.cropKey = FARM_CROPS[0].key; data.progress = 0; }
+      if (pl.id === 'battery_bank') { data.batteries = 2; data.charge = 0; }
       if (pl.id === 'storage_chest' || ECON.econIsChestType(pl.id)) data.timers = {};
       if (pl.id === 'market_stall' || pl.id === 'trade_post') { data.stock = {}; data.timers = {}; data.status = pl.id === 'trade_post' ? 'No trade route' : 'Stock goods and assign a human merchant'; }
       if (ECON.econIsPieceType(pl.id)) this.unlock('building_piece');
@@ -2545,6 +2596,8 @@ export class Game {
     const type = s.data.type;
     if (isMineType(type)) { this.audio.door(); this.ui.openPanel('mine', { mineId: s.data.id }); return; }
     if (type === 'loot_cache') { this.openLoot(s); return; }
+    if (type === 'battery_bank') { this.loadBatteryBank(s); return; }
+    if (type === 'pal_charger') { this.audio.door(); this.ui.openPanel('charger', { chargerId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (type === 'storage_chest' || ECON.econIsChestType(type)) { if (!s.data.stock) s.data.stock = {}; this.audio.door(); this.ui.openPanel('chest', { chestId: s.data.id }); return; }
     if (type === 'market_stall' || type === 'trade_post') { this.audio.door(); this.ui.openPanel('market', { stallId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
     if (ECON.econIsPieceType(type) || type === 'prefab_cottage' || type === 'prefab_tower') { this.audio.door(); this.ui.openPanel('builder', { structId: s.data.id, baseId: s.data.baseId || this.state.bases[0]?.id }); return; }
@@ -2931,7 +2984,7 @@ export class Game {
     const pal = this.state.pals.find(p => p.uid === uidArg);
     if (!pal) return;
     const sp = PAL_BY_ID[pal.speciesId];
-    if (job !== 'auto' && !sp.works.includes(job as Job)) return;
+    if (job !== 'auto' && !palWorks(sp, pal.elements).includes(job as Job)) return;
     pal.job = job;
     const mob = this.palMobs.get(pal.uid);
     if (mob) { mob.jobOverride = job; mob.stationId = undefined; mob.state = 'idle'; mob.thinkTimer = 0; }
@@ -2959,6 +3012,56 @@ export class Game {
     if (mob) mob.hp = mob.maxHp;
     this.audio.craft();
     this.ui.toast(`${this.palDisplayName(pal)} healed to full health.`, 'good');
+    this.ui.refreshIfOpen();
+  }
+
+  /** Turns a stored Pal into an Electric Pal at a Pal Charger: costs 1 Battery and 2 Electric Shards. */
+  electrifyPal(uidArg: string): void {
+    const pal = this.state.pals.find(p => p.uid === uidArg);
+    if (!pal) return;
+    const sp = PAL_BY_ID[pal.speciesId];
+    if (!sp) return;
+    const cur = pal.elements && pal.elements.length ? pal.elements : sp.elements;
+    if (cur.includes('electric')) { this.throttledToast(`${this.palDisplayName(pal)} is already an Electric Pal.`, 'alreadyelec'); return; }
+    if ((this.state.inv.battery || 0) < 1 || (this.state.inv.electric_shard || 0) < 2) {
+      this.throttledToast('A Pal Charger needs 1 Battery and 2 Electric Shards in your pack for each Pal.', 'eleccost');
+      this.audio.error(); return;
+    }
+    this.removeItem('battery', 1); this.removeItem('electric_shard', 2);
+    pal.elements = ['electric'];
+    const st = palStats({ speciesId: pal.speciesId, level: pal.level, traits: pal.traits || [], elements: pal.elements, alpha: pal.alpha, eggMove: pal.eggMove }, pal.name);
+    pal.maxHp = st.hp;
+    if (pal.hp > pal.maxHp) pal.hp = pal.maxHp;
+    if (pal.hp <= 0) pal.hp = pal.maxHp;
+    const works = palWorks(sp, pal.elements);
+    if (pal.job && pal.job !== 'auto' && !works.includes(pal.job as Job)) pal.job = 'auto';
+    const mob = this.palMobs.get(pal.uid);
+    if (mob) {
+      mob.elements = ['electric'];
+      mob.maxHp = st.hp; if (mob.hp > mob.maxHp) mob.hp = mob.maxHp;
+      if (mob.hp <= 0) mob.hp = st.hp;
+      mob.atk = st.atk; mob.def = st.def; mob.workSpeed = st.work;
+      mob.jobOverride = pal.job || 'auto'; mob.stationId = undefined; mob.state = 'idle'; mob.thinkTimer = 0;
+    }
+    const at = mob || this.state.player;
+    this.burst(at.x, at.y + 1.0, at.z, '#ffe05a', 12, 2.4, 0.6);
+    this.audio.levelUp();
+    this.ui.toast(`${this.palDisplayName(pal)} is now an Electric Pal! It can work at Pal Generators and boosts mines.`, 'good');
+    this.saveGame(false);
+    this.ui.refreshIfOpen();
+  }
+
+  /** Loads one Battery into a Battery Bank: +300 s of base power. */
+  loadBatteryBank(s: StructInst): void {
+    const d = s.data;
+    const loaded = (d.batteries || 0) + Math.ceil((d.charge || 0) / BATTERY_POWER_SECONDS);
+    if (loaded >= BATTERY_BANK_MAX) { this.throttledToast(`This Battery Bank is full (${BATTERY_BANK_MAX} batteries).`, 'bankfull'); this.audio.error(); return; }
+    if ((this.state.inv.battery || 0) <= 0) { this.throttledToast('No Battery in your pack. Craft one at an Anvil: 3 Copper Wire, 1 Iron Ingot, 1 Electric Shard.', 'nobattery'); this.audio.error(); return; }
+    this.removeItem('battery', 1);
+    d.batteries = (d.batteries || 0) + 1;
+    this.audio.click();
+    this.ui.toast(`Battery loaded. +${Math.round(BATTERY_POWER_SECONDS / 60)} minutes of base power.`, 'good');
+    this.saveGame(false);
     this.ui.refreshIfOpen();
   }
 
@@ -3589,7 +3692,7 @@ export class Game {
     const sp = m.species || PAL_BY_ID[m.speciesId!];
     const qr = m.quickRole;
     if (qr === 'guard') { m.stationId = undefined; m.state = 'idle'; m.thinkTimer = 5; return; }
-    const can = qr === 'haul' ? ['transporting'] : m.jobOverride !== 'auto' ? [m.jobOverride] : (sp?.works || []);
+    const can = qr === 'haul' ? ['transporting'] : m.jobOverride !== 'auto' ? [m.jobOverride] : palWorks(sp, m.elements);
     let best: StructInst | null = null; let bestScore = Infinity;
     for (const s of this.structs.values()) {
       if (s.data.baseId !== base.id) continue;
@@ -3854,6 +3957,16 @@ export class Game {
       const structs = [...this.structs.values()].filter(s => s.data.baseId === base.id);
       let hasPower = false;
       for (const s of structs) if (s.data.type === 'generator' && workers.some(w => w.mob.stationId === s.data.id && w.mob.state === 'work')) hasPower = true;
+      for (const s of structs) if (s.data.type === 'battery_bank') {
+        const d = s.data;
+        if ((d.charge || 0) <= 0 && (d.batteries || 0) > 0) { d.batteries = (d.batteries || 1) - 1; d.charge = BATTERY_POWER_SECONDS; }
+        if ((d.charge || 0) > 0) {
+          d.charge = Math.max(0, (d.charge || 0) - dtB);
+          hasPower = true;
+          d.status = `Powering base (+20% production) · ${Math.ceil(d.charge)}s left · ${d.batteries || 0} spare`;
+          this.unlock('power_on');
+        } else d.status = 'Empty — load a Battery with E';
+      }
       const warehouses = structs.filter(s => s.data.type === 'warehouse').length;
       const bonus = 1 + Math.min(2, warehouses) * 0.09 + (hasPower ? 0.2 : 0);
       const workMul = sPalWorkMul(this.state);
@@ -4681,6 +4794,7 @@ export class Game {
             let powered = false;
             if (s.data.baseId) {
               for (const g of this.structs.values()) if (g.data.type === 'generator' && g.data.baseId === s.data.baseId && palWorkers.some(w => w.stationId === g.data.id && w.state === 'work')) powered = true;
+              if (!powered) for (const b of this.structs.values()) if (b.data.type === 'battery_bank' && b.data.baseId === s.data.baseId && (b.data.charge || 0) > 0) powered = true;
             }
             cd = powered ? 0.65 : 1.35;
             this.spawnOrb(s.data.x, s.data.y + 1.45, s.data.z, target, '#6fe8ff', 9 + this.dayNumber * 0.8, 'turret');
@@ -5029,6 +5143,7 @@ export class Game {
     for (const g of structs) if (g.data.type === 'generator' && g.data.baseId === d.baseId && this.palMobs.values().next()) {
       for (const m of this.palMobs.values()) if (m.stationId === g.data.id && m.state === 'work') { hasPower = true; break; }
     }
+    for (const b of structs) if (b.data.type === 'battery_bank' && b.data.baseId === d.baseId && (b.data.charge || 0) > 0) hasPower = true;
     const perMin = this.minePerMin(d, base, hasPower);
     const workerCap = mineWorkerCap(level);
     const stored = base ? this.mineStored(base, info.output) : 0;
@@ -5071,7 +5186,7 @@ export class Game {
     const mob = this.palMobs.get(pal.uid);
     const info = MINE_INFO[s.data.type];
     const sp = PAL_BY_ID[pal.speciesId];
-    const can = sp?.works.some(j => info.jobs.includes(j as 'mining' | 'lumbering' | 'handiwork')) || ['earth', 'fire', 'electric', 'dark', 'water'].some(e => sp?.elements.includes(e as Element));
+    const can = palWorks(sp, pal.elements).some(j => info.jobs.includes(j as 'mining' | 'lumbering' | 'handiwork')) || ['earth', 'fire', 'electric', 'dark', 'water'].some(e => (pal.elements?.length ? pal.elements : sp?.elements || []).includes(e as Element));
     if (!can) { this.throttledToast(`${this.palDisplayName(pal)} has no Mining, Lumbering, Handiwork or suitable element for this mine.`, 'mineassign'); this.audio.error(); return; }
     const cap = mineWorkerCap(this.mineLevel(s.data));
     const cur = this.mineWorkersAt(s.data).filter(w => w.mob.uid !== pal.uid).length;
@@ -6087,6 +6202,8 @@ export class Game {
         break;
       }
       case 'upgrade_base': this.upgradeBase(arg); break;
+      case 'piece_move': this.startMovingStructure(arg); break;
+      case 'pal_electrify': this.electrifyPal(arg); break;
       case 'deploy_base': { const i = arg.indexOf('|'); this.deployPal(arg.slice(0, i), 'base', arg.slice(i + 1)); break; }
       case 'deploy_companion': this.deployPal(arg, 'companion'); break;
       case 'box_pal': this.boxPal(arg); break;
@@ -6179,7 +6296,7 @@ export class Game {
       else if (nearDungeon) { out.showInteract = true; out.interactLabel = 'ENTER'; }
       else if (this.nearestStruct) {
         const verb = this.promptVerb(this.nearestStruct.data.type) || '';
-        const short: Record<string, string> = { Open: 'OPEN', Search: 'SEARCH', Inspect: 'MINES', Market: 'MARKET', 'Trade routes': 'ROUTES', Manage: 'MANAGE', 'Rest in': 'REST', Tend: 'FARM', 'Craft at': 'CRAFT', Enter: 'ENTER', 'Manage breeding at': 'BREED' };
+        const short: Record<string, string> = { Open: 'OPEN', Search: 'SEARCH', Inspect: 'MINES', Market: 'MARKET', 'Trade routes': 'ROUTES', Manage: 'MANAGE', 'Rest in': 'REST', Tend: 'FARM', 'Craft at': 'CRAFT', Enter: 'ENTER', 'Manage breeding at': 'BREED', 'Load battery': 'LOAD', 'Electrify Pals': 'CHARGE' };
         if (verb) { out.showInteract = true; out.interactLabel = short[verb] || 'USE'; }
       } else if (sThirstMul(this.state) > 0 && this.state.player.thirst < 99.5 && this.waterNearby()) {
         out.showInteract = true; out.interactLabel = 'DRINK';

@@ -841,6 +841,29 @@ export function buildStructureModel(type: string, opts: { tier?: number; opened?
       break;
     }
     // MORE_STRUCTURES
+    case 'battery_bank': {
+      p(root, G.box, '#39434e', 0, 0.3, 0, 1.9, 0.6, 1.1);
+      p(root, G.box, METAL, 0, 0.78, 0, 1.7, 0.5, 0.9);
+      for (let i = 0; i < 3; i++) {
+        p(root, G.cyl, '#d9773e', -0.52 + i * 0.52, 1.18, 0, 0.2, 0.5, 0.2);
+        p(root, G.cyl, '#ffe05a', -0.52 + i * 0.52, 1.46, 0, 0.12, 0.1, 0.12, 0, 0, 0, 'glow');
+      }
+      p(root, G.box, '#67d9ff', 0, 0.78, -0.47, 0.9, 0.14, 0.06, 0, 0, 0, 'glow');
+      break;
+    }
+    case 'pal_charger': {
+      p(root, G.cyl, '#3a424b', 0, 0.18, 0, 0.8, 0.36, 0.8);
+      p(root, G.cyl, METAL, 0, 0.65, 0, 0.55, 0.8, 0.55);
+      p(root, G.box, '#2a3038', 0, 0.8, -0.56, 0.7, 0.5, 0.1);
+      for (let i = 0; i < 3; i++) p(root, G.box, '#ffe05a', -0.2 + i * 0.2, 0.8, -0.62, 0.08, 0.24, 0.05, 0, 0, 0, 'glow');
+      p(root, G.torus, '#67d9ff', 0, 1.45, 0, 0.5, 0.5, 0.5, Math.PI / 2, 0, 0, 'glow');
+      const beamRing = p(root, G.torus, '#ffe05a', 0, 1.45, 0, 0.34, 0.34, 0.34, 0, 0, 0, 'glow');
+      a.spin.push(beamRing);
+      p(root, G.ico, '#fff3a0', 0, 1.45, 0, 0.2, 0.28, 0.2, 0, 0, 0, 'glow');
+      p(root, G.cyl, '#6c7783', 0, 2.0, 0, 0.06, 0.8, 0.06);
+      p(root, G.octa, '#67d9ff', 0, 2.45, 0, 0.14, 0.2, 0.14, 0, 0, 0, 'glow');
+      break;
+    }
     default: {
       p(root, G.box, WOOD, 0, 0.5, 0, 1.2, 1, 1.2);
       p(root, G.box, WOOD_D, 0, 1.05, 0, 1.3, 0.12, 1.3);

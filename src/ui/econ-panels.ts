@@ -234,12 +234,13 @@ export function builderPanel(ui: UI): string {
     ? `<div class="upgrade-box"><div><b>Upgrade to ${esc(info.name)}</b><small>Keeps the building in place — no need to rebuild. Costs are paid from your bag.</small><div class="cost-row">${costRow(info.cost, st.inv)}</div></div><button class="btn small ${info.ok ? 'primary' : 'ghost'}" data-action="piece_upgrade" data-arg="${cur.id}" ${info.ok ? '' : 'disabled'}>${info.ok ? 'Upgrade' : `Needs ${esc(econCostText(info.missing))}`}</button></div>`
     : `<div class="upgrade-box maxed"><b>${esc(def?.name || cur.type)}</b><small>${econIsPieceType(cur.type) ? 'Highest upgrade tier reached.' : 'Stations and facilities cannot be upgraded into another tier.'}</small></div>`;
   const refundPct = 75;
+  const canMove = cur.type !== 'palbox' && cur.type !== 'loot_cache';
   return `${basePicker}
     <div class="pal-card crew-card">
       <div class="pal-head"><span class="pal-ico">${icon(def?.shape || 'cube', def?.c1 || '#9aa8b6', def?.c2 || '#d5dde5')}</span><div class="pal-title"><b>${esc(def?.name || cur.type)}</b><small>${cur.type.startsWith('piece_') ? 'Building piece' : 'Structure'} · Base: ${esc(bases.find(b => b.id === cur.baseId)?.name || '—')}</small><div class="el-row"><span class="loc">${cur.sold ? `${cur.sold} sold · ${cur.earned || 0} gold earned` : cur.route ? 'Trade route active' : cur.stock ? `${Object.values(cur.stock).reduce((a, n) => a + (n as number), 0)} items stored` : 'Placed'}</span></div></div></div>
       <p class="note small">${esc(def?.desc || '')}</p>
       ${upHtml}
-      <div class="filter-row wrap"><button class="btn small danger" data-action="piece_dismantle" data-arg="${cur.id}">Dismantle · refund ${refundPct}% of cost</button><button class="btn small" data-action="resume">Back to game</button></div>
+      <div class="filter-row wrap"><button class="btn small cyan" data-action="piece_move" data-arg="${cur.id}" ${canMove ? '' : 'disabled'}>Move · pick a new spot</button><button class="btn small danger" data-action="piece_dismantle" data-arg="${cur.id}">Dismantle · refund ${refundPct}% of cost</button><button class="btn small" data-action="resume">Back to game</button></div>
     </div>
     <h4 class="sec-title">Structures in ${esc(base?.name || 'your base')} <small>${list.length} placed</small></h4>
     <div class="filter-row wrap">${pickRows || '<span class="muted small">None</span>'}</div>`;

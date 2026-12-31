@@ -62,6 +62,7 @@ export class UI {
   private focusSel = '';
   worldFrom: 'menu' | 'pause' | 'settings' = 'menu';
   activeFarmId: string | undefined;
+  activeChargerId: string | undefined;
   activeHumanId: string | undefined;
   activeStallId: string | undefined;
   activeStructId: string | undefined;
@@ -819,7 +820,7 @@ export class UI {
   // -------------------------------------------------------------------------
   // Panels
   // -------------------------------------------------------------------------
-  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string; humanId?: string; stallId?: string; structId?: string; speciesId?: string; station?: string; cat?: string; focus?: string } = {}): void {
+  openPanel(name: string, opts: { tab?: string; baseId?: string; traderId?: string; mineId?: string; poiId?: string; lootSource?: 'cache' | 'bag'; lootId?: string; chestId?: string; farmId?: string; chargerId?: string; humanId?: string; stallId?: string; structId?: string; speciesId?: string; station?: string; cat?: string; focus?: string } = {}): void {
     const g = this.game;
     if (!g.state && name !== 'help' && name !== 'settings' && name !== 'world') return;
     if (name === 'world') this.worldFrom = this.panel && this.panel !== 'world' ? (this.panel === 'settings' ? 'settings' : 'pause') : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
@@ -829,6 +830,7 @@ export class UI {
     if (name === 'mine') this.activeMineId = opts.mineId;
     if (name === 'loot') { this.lootSource = opts.lootSource || 'cache'; this.activeLootId = opts.lootId; }
     if (name === 'chest') this.activeChestId = opts.chestId;
+    if (name === 'charger') { this.activeChargerId = opts.chargerId; this.activeBaseId = opts.baseId ?? this.activeBaseId; }
     if (name === 'human_trade') this.activeHumanId = opts.humanId;
     if (name === 'market') this.activeStallId = opts.stallId;
     if (name === 'builder') this.activeStructId = opts.structId;
@@ -836,7 +838,7 @@ export class UI {
       this.paldexSel = opts.speciesId || null; this.paldexScrollDetail = !!opts.speciesId;
       this.paldexPage = 0; this.paldexSearch = ''; this.paldexFilter = 'all'; this.paldexElement = 'all'; this.paldexRarity = 'all';
     }
-    if (name === 'pals' || name === 'trade' || name === 'mine' || name === 'crew' || name === 'human_trade' || name === 'market' || name === 'builder') this.activeBaseId = opts.baseId ?? this.activeBaseId;
+    if (name === 'pals' || name === 'trade' || name === 'mine' || name === 'crew' || name === 'human_trade' || name === 'market' || name === 'builder' || name === 'charger') this.activeBaseId = opts.baseId ?? this.activeBaseId;
     if (name === 'settings') {
       this.settingsFrom = this.panel && this.panel !== 'settings' ? this.panel : ((g.mode === 'playing' || g.mode === 'paused') && g.state ? 'pause' : 'menu');
     }

@@ -74,6 +74,14 @@ const ELEMENT_JOBS: Record<Element, Job[]> = {
   grass: ['planting', 'farming'], water: ['watering'], fire: ['kindling'], earth: ['mining'],
   electric: ['generating'], ice: ['cooling'], dark: ['medicine'], flying: ['transporting'], neutral: ['handiwork', 'transporting'],
 };
+/** Jobs a Pal can do from its species and its current elements. Electric Pals gain Generating. */
+export function palWorks(sp: PalSpecies | undefined, elements?: Element[]): Job[] {
+  if (!sp) return [];
+  const el = elements && elements.length ? elements : sp.elements;
+  const out = [...sp.works];
+  for (const e of el) for (const j of ELEMENT_JOBS[e] || []) if (!out.includes(j)) out.push(j);
+  return out;
+}
 const HABITATS: Record<Element, string[]> = {
   grass: ['plains', 'forest', 'jungle', 'pine_forest', 'highlands'],
   water: ['beach', 'swamp', 'jungle', 'ocean'],

@@ -99,6 +99,9 @@ export interface StructureData {
   breedStart?: number;
   breedEnd?: number;
   breedTier?: number;
+  // power: Battery Bank charge (seconds left) and spare batteries
+  charge?: number;
+  batteries?: number;
   // economy expansion: market stall stock and trade route data
   route?: string;
   earned?: number;

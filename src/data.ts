@@ -163,6 +163,10 @@ for (const [id, name, c1, c2] of [
 ] as [string, string, string, string][]) item(id, name, 'gem', c1, c2, 99, 'resource', { desc: 'A rare mineral prized by crafters and Pals.' });
 item('obsidian', 'Obsidian', 'cube', '#241c38', '#6a48b8', 99, 'block', { placeBlock: B.OBSIDIAN });
 item('pal_essence', 'Pal Essence', 'shard', '#b58cff', '#63f2ff', 99, 'resource', { desc: 'Glowing essence left behind by powerful Pals.' });
+// Power components: made at an Anvil, used for Battery Banks and Pal Chargers.
+item('copper_wire', 'Copper Wire', 'fiber', '#d9793e', '#ffd0a0', 99, 'resource', { desc: 'Thin copper wire for power parts. Craft at an Anvil from 1 Copper Ingot (makes 4).' });
+item('electric_motor', 'Electric Motor', 'gear', '#9aa8b6', '#ffe05a', 99, 'resource', { desc: 'A small motor for power structures. Craft at an Anvil from Copper Wire and Iron Ingots.' });
+item('battery', 'Battery', 'core', '#f0c63f', '#67d9ff', 99, 'resource', { desc: 'Stores power for a Battery Bank or a Pal Charger. Craft at an Anvil from Copper Wire, an Iron Ingot and an Electric Shard.' });
 item('monster_core', 'Monster Core', 'core', '#7a3ad6', '#ff6a6a', 99, 'resource', { desc: 'The pulsing core of a boss. Used in endgame upgrades.' });
 item('legendary_ore', 'Legendary Ore', 'gem', '#ffcf4d', '#ff5b9a', 99, 'resource', { desc: 'A deep-world metal that hums with Pal energy.' });
 for (const [id, name, c1, c2] of [
@@ -404,6 +408,10 @@ recipe('platinum_ingot', 'platinum_ingot', 1, [{ item: 'platinum_ore', count: 1 
 recipe('glass', 'glass', 2, [{ item: 'sand', count: 3 }, { item: 'coal', count: 1 }], 'furnace', 'Blocks', 5, 0.8);
 recipe('metal_block', 'metal_block', 1, [{ item: 'iron_ingot', count: 4 }], 'furnace', 'Blocks', 10, 1.1);
 // Smelter
+// Electricity components (Anvil)
+recipe('copper_wire', 'copper_wire', 4, [{ item: 'copper_ingot', count: 1 }], 'anvil', 'Power', 5, 0.6);
+recipe('electric_motor', 'electric_motor', 1, [{ item: 'copper_wire', count: 4 }, { item: 'iron_ingot', count: 2 }], 'anvil', 'Power', 8, 0.9);
+recipe('battery', 'battery', 1, [{ item: 'copper_wire', count: 3 }, { item: 'iron_ingot', count: 1 }, { item: 'electric_shard', count: 1 }], 'anvil', 'Power', 9, 0.9);
 recipe('steel_ingot', 'steel_ingot', 1, [{ item: 'iron_ingot', count: 2 }, { item: 'coal', count: 2 }], 'smelter', 'Smelting', 14, 1.3);
 recipe('pal_alloy', 'pal_alloy', 1, [{ item: 'steel_ingot', count: 1 }, { item: 'pal_essence', count: 1 }, { item: 'ancient_crystal', count: 1 }], 'smelter', 'Smelting', 20, 1.5);
 recipe('alloy_block', 'alloy_block', 1, [{ item: 'pal_alloy', count: 3 }], 'smelter', 'Blocks', 15, 1.2);
@@ -428,6 +436,8 @@ recipe('hide_armor', 'hide_armor', 1, [{ item: 'hide', count: 4 }, { item: 'clot
 recipe('iron_armor', 'iron_armor', 1, [{ item: 'iron_ingot', count: 6 }, { item: 'hide', count: 2 }, { item: 'cloth', count: 2 }], 'anvil', 'Armor', 20, 1.4);
 // Sawmill
 recipe('saw_planks', 'planks', 8, [W(2)], 'sawmill', 'Basics', 3, 0.6);
+// Wood Workshop: every log type makes standard Wood Planks, not only the coloured planks.
+recipe('workshop_planks', 'planks', 4, [W(1)], 'wood_workshop', 'Basics', 2, 0.4);
 // Cooking station
 recipe('cook_meat', 'cooked_meat', 1, [{ item: 'meat', count: 1 }, { item: 'charcoal', count: 1 }], 'cooking_station', 'Food', 6, 0.9);
 recipe('cook_berries', 'berries', 3, [{ item: 'berries', count: 3 }, { item: 'wheat', count: 1 }], 'cooking_station', 'Food', 3, 0.7);
@@ -513,6 +523,8 @@ export const STRUCTURE_LIST: StructureDef[] = [
   sdef('mining_station', 'Mining Station', 'Automation', [W(6), { item: 'stone', count: 10 }, { item: 'iron_ingot', count: 2 }], 'pickaxe', '#8b9199', '#d9b382', 'Earth Pals mine stone and ore into base storage.', { work: ['mining'], cycle: 8 }),
   sdef('logging_station', 'Logging Station', 'Automation', [W(8), { item: 'stone', count: 4 }], 'log', '#8a5a32', '#6b9d3f', 'Pals with Lumbering chop logs into base storage.', { work: ['lumbering'], cycle: 7 }),
   sdef('generator', 'Pal Generator', 'Automation', [{ item: 'copper_ingot', count: 6 }, { item: 'iron_ingot', count: 2 }, W(4)], 'bolt', '#f0c63f', '#67d9ff', 'Electric Pals generate power, boosting nearby production.', { work: ['generating'], cycle: 8 }),
+  sdef('battery_bank', 'Battery Bank', 'Power', [{ item: 'copper_wire', count: 8 }, { item: 'battery', count: 2 }, { item: 'iron_ingot', count: 4 }, { item: 'stone_bricks', count: 4 }], 'machine', '#f0c63f', '#67d9ff', 'Place inside Palbox territory. Stores batteries and powers the whole base (+20% production, faster turrets) without a working Electric Pal. Comes with 2 loaded batteries (600 s of power). Press E with a Battery in your pack to add 300 s more.', {}),
+  sdef('pal_charger', 'Pal Charger', 'Power', [{ item: 'copper_wire', count: 8 }, { item: 'electric_motor', count: 1 }, { item: 'battery', count: 1 }, { item: 'iron_ingot', count: 6 }, { item: 'planks', count: 4 }], 'bolt', '#f0c63f', '#ffe05a', 'Press E to turn one of your Pals into an Electric Pal. Uses 1 Battery and 2 Electric Shards from your pack. Electric Pals can work at Pal Generators, power the base and boost mines.', {}),
   sdef('cooler', 'Preservation Cooler', 'Automation', [{ item: 'iron_ingot', count: 3 }, { item: 'ice_shard', count: 2 }, W(4)], 'drop', '#79d9f2', '#e4fbff', 'Ice Pals keep food fresh and gather ice shards.', { work: ['cooling'], cycle: 12 }),
   sdef('storage_chest', 'Storage Chest', 'Storage', [W(6), { item: 'planks', count: 4 }], 'chest', '#b9884f', '#f0c66a', 'A personal chest for your pack. Build it anywhere and press E to open it. Store stacks, deposit all materials, or take everything back out.', {}),
   sdef('warehouse', 'Warehouse', 'Automation', [W(10), { item: 'planks', count: 8 }, { item: 'stone', count: 6 }], 'chest', '#b9884f', '#dfb16b', 'Increases base storage and lets Handiwork Pals boost efficiency. Adds +40 storage to every mine in the base.', { work: ['handiwork', 'transporting'] }),
@@ -552,7 +564,7 @@ for (const s of ECON_STRUCTURES) {
 }
 export const STRUCTURE_DEFS: Record<string, StructureDef> = Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s]));
 
-export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Oak', 'Pine', 'Birch', 'Jungle', 'Darkwood', 'Ancient', 'Stone', 'Cobblestone', 'Smooth Stone', 'Stone Bricks', 'Concrete', 'Marble', 'Slate', 'Metal', 'Copper', 'Iron', 'Silver', 'Gold', 'Steel', 'Platinum', 'Pal Alloy', 'Advanced', 'Luxury', 'Glass', 'Brick', 'Earth', 'Buildings', 'Decoration', 'Production', 'Economy', 'Crew', 'Pal', 'Farming', 'Breeding', 'Automation', 'Mining', 'Defense', 'Storage'];
+export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Oak', 'Pine', 'Birch', 'Jungle', 'Darkwood', 'Ancient', 'Stone', 'Cobblestone', 'Smooth Stone', 'Stone Bricks', 'Concrete', 'Marble', 'Slate', 'Metal', 'Copper', 'Iron', 'Silver', 'Gold', 'Steel', 'Platinum', 'Pal Alloy', 'Advanced', 'Luxury', 'Glass', 'Brick', 'Earth', 'Buildings', 'Decoration', 'Production', 'Economy', 'Crew', 'Pal', 'Farming', 'Breeding', 'Automation', 'Power', 'Mining', 'Defense', 'Storage'];
 const blockBuild: [string, BlockId, BuildCategory, string, IconShape, string, string, Cost[]?][] = [
   ['planks', B.PLANKS, 'Wood', 'Simple wooden planks for shelters and floors.', 'cube', '#b9884f', '#d9aa6a'],
   ['oak_log', B.OAK_LOG, 'Wood', 'A sturdy oak log block.', 'log', '#8a5a32', '#6b9d3f'], ['pine_log', B.PINE_LOG, 'Wood', 'A pine log block.', 'log', '#6e4a32', '#2f6b44'],

@@ -13,7 +13,7 @@ import {
 } from '../frontier';
 import { MUTATION_BY_ID } from '../genetics';
 import {
-  PAL_BY_ID, PAL_SPECIES, PAL_RARITY, PAL_RARITY_COLORS, PAL_TRAITS, TRAIT_BY_ID, palStats, palPalette, type PalSpecies,
+  PAL_BY_ID, PAL_SPECIES, PAL_RARITY, PAL_RARITY_COLORS, PAL_TRAITS, TRAIT_BY_ID, palStats, palPalette, palWorks, type PalSpecies,
 } from '../paldata';
 import { icon, palIcon } from './icons';
 import { TRADER_DEFS, traderAccepts, itemValue, mineWorkerCap, type TraderKind } from '../social';
@@ -268,7 +268,8 @@ function palCard(ui: UI, pal: PalInstance): string {
   const locCls = pal.location === 'box' ? '' : pal.location === 'companion' ? 'cyan' : 'green';
   const traits = (pal.traits || []).map(t => { const tr = TRAIT_BY_ID[t]; return `<span class="trait" title="${esc(tr?.desc || '')}">${esc(tr?.name || t)}</span>`; }).join('');
   const mods = `${pal.alpha ? '<span class="trait alpha" title="Alpha Pal: +12% stats, bonus work and capture value">★ Alpha +12%</span>' : ''}${pal.eggMove && EGG_MOVES[pal.eggMove] ? `<span class="trait move" title="Egg move: ${esc(EGG_MOVES[pal.eggMove].desc)}">${esc(EGG_MOVES[pal.eggMove].name)}</span>` : ''}`;
-  const jobs = ['auto', ...sp.works].map(j => `<option value="${j}" ${pal.job === j ? 'selected' : ''}>${esc(JOB_NAMES[j] || j)}</option>`).join('');
+  const palJobs = palWorks(sp, pal.elements);
+  const jobs = ['auto', ...palJobs].map(j => `<option value="${j}" ${pal.job === j ? 'selected' : ''}>${esc(JOB_NAMES[j] || j)}</option>`).join('');
   const mob = g.palMobs.get(pal.uid);
   const curRole = (mob?.quickRole || 'auto') as string;
   const wLv = palWorkLv(pal);
@@ -308,7 +309,7 @@ function palCard(ui: UI, pal: PalInstance): string {
       <div class="bar-row"><span>Work Lv</span>${bar(wPct, 'cyan')}<em>Lv.${wLv} · ×${palWorkMult(pal).toFixed(2)}${wLv < 5 ? '' : ' max'}</em></div>
     </div>
     <div class="pal-stats"><span>ATK <b>${st.atk}</b></span><span>DEF <b>${st.def}</b></span><span>SPD <b>${st.spd}</b></span><span>WORK <b>${st.work}</b></span></div>
-    <div class="pal-jobs" title="Base work abilities">${sp.works.map(j => `<span class="trait job">${esc(JOB_NAMES[j] || j)}</span>`).join('')}</div>
+    <div class="pal-jobs" title="Base work abilities">${palJobs.map(j => `<span class="trait job">${esc(JOB_NAMES[j] || j)}</span>`).join('')}</div>
     ${traits || mods ? `<div class="pal-jobs">${traits}${mods}</div>` : ''}
     ${hybridRow}${mountRow}
     ${roleRow}${cmdRow}
@@ -1024,6 +1025,30 @@ function farmPanel(ui: UI): string {
     <div class="crop-list">${rows}</div>`;
 }
 
+function chargerPanel(ui: UI): string {
+  const g = ui.game, st = g.state;
+  const s = ui.activeChargerId ? g.structs.get(ui.activeChargerId) : undefined;
+  if (!s || s.data.type !== 'pal_charger') return `<div class="empty">This Pal Charger no longer exists.</div><button class="btn small ghost" data-ui-close>Close</button>`;
+  const batt = st.inv.battery || 0, shard = st.inv.electric_shard || 0;
+  const costOk = batt >= 1 && shard >= 2;
+  const pals = st.pals.slice().sort((a, b) => Number(!!a.elements?.includes('electric')) - Number(!!b.elements?.includes('electric')));
+  const rows = pals.map(pal => {
+    const sp = PAL_BY_ID[pal.speciesId]; if (!sp) return '';
+    const els = pal.elements?.length ? pal.elements : sp.elements;
+    const isElec = els.includes('electric');
+    const loc = pal.location === 'box' ? 'Palbox' : pal.location === 'base' ? `Working · ${g.state.bases.find(b => b.id === pal.baseId)?.name || 'Base'}` : 'Companion';
+    return `<div class="crop-row">
+      <span class="pal-ico small">${palGlyph(sp)}</span>
+      <div><b>${esc(g.palDisplayName(pal))}</b><small>${esc(sp.name)} · Lv.${pal.level} · ${esc(loc)}</small><div class="el-row">${elBadges(els)}</div></div>
+      <button class="btn tiny ${isElec ? 'ghost' : costOk ? 'primary' : 'ghost'}" data-action="pal_electrify" data-arg="${pal.uid}" ${isElec || !costOk ? 'disabled' : ''}>${isElec ? 'Electric Pal' : 'Make Electric'}</button>
+    </div>`;
+  }).join('');
+  return `<div class="note">Each Pal costs <b>1 Battery</b> and <b>2 Electric Shards</b> from your pack. You have <b>${batt}</b> Batteries and <b>${shard}</b> Electric Shards. An Electric Pal gains the <b>Generating</b> job: it runs Pal Generators, powers the base and boosts mines. Its other work skills stay.</div>
+    <h4 class="sec-title">Your Pals <small>${pals.length} stored</small></h4>
+    <div class="crop-list">${rows || '<div class="empty small">No Pals yet. Catch one in the wild with a Pal Sphere.</div>'}</div>
+    <div class="filter-row wrap"><button class="btn small" data-action="resume">Back to game</button></div>`;
+}
+
 function worldPanel(ui: UI): string {
   const g = ui.game;
   const st = g.state && g.mode !== 'menu' ? g.state : null;
@@ -1264,7 +1289,8 @@ export function renderPanelContent(ui: UI): { title: string; sub: string; body: 
     case 'crew': return { title: 'Crew & Base Market', sub: 'Recruited humans, jobs, equipment, direct trading and marketplace', body: crewPanel(ui) };
     case 'human_trade': return { title: 'Trade with Crew', sub: 'Sell goods directly to your recruited humans and buy what they carry', body: humanTradePanel(ui) };
     case 'market': return { title: 'Base Market', sub: 'Stock market stalls, assign a merchant and open trade routes', body: marketPanel(ui) };
-    case 'builder': return { title: 'Building Manager', sub: 'Upgrade buildings in place or dismantle them for a 75% material refund', body: builderPanel(ui) };
+    case 'builder': return { title: 'Building Manager', sub: 'Move, upgrade or dismantle placed buildings', body: builderPanel(ui) };
+    case 'charger': return { title: 'Pal Charger', sub: 'Turn stored Pals into Electric Pals with a Battery and Electric Shards', body: chargerPanel(ui) };
     case 'inventory': return { title: 'Pack & Crafting', sub: 'Select hotbar items, craft tools and manage equipment', body: inventoryPanel(ui) };
     case 'build': return { title: 'Build', sub: 'Blocks, furniture, production, Pal facilities and defenses', body: buildPanel(ui) };
     case 'pals': return { title: 'Pals', sub: 'Palbox roster, base automation, breeding and encyclopedia', body: palsPanel(ui) };
