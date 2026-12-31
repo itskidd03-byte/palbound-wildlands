@@ -833,7 +833,7 @@ export class UI {
     if (name === 'charger') { this.activeChargerId = opts.chargerId; this.activeBaseId = opts.baseId ?? this.activeBaseId; }
     if (name === 'human_trade') this.activeHumanId = opts.humanId;
     if (name === 'market') this.activeStallId = opts.stallId;
-    if (name === 'builder') this.activeStructId = opts.structId;
+    if (name === 'builder' && opts.structId !== undefined) this.activeStructId = opts.structId;
     if (name === 'paldex' && opts.speciesId !== undefined) {
       this.paldexSel = opts.speciesId || null; this.paldexScrollDetail = !!opts.speciesId;
       this.paldexPage = 0; this.paldexSearch = ''; this.paldexFilter = 'all'; this.paldexElement = 'all'; this.paldexRarity = 'all';
