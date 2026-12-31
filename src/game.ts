@@ -2406,7 +2406,7 @@ export class Game {
   }
 
   // ---- Palace cheat ----------------------------------------------------------
-  /** Typing "palace" in the Build search gives every base Pal, three stacks of every resource in Golden Chests, every saddle, 90 bag slots and every technology. */
+  /** Typing "palace" in the Build search gives every base Pal, one Golden Chest with three stacks of every resource, every saddle, 90 bag slots and every technology. */
   grantPalace(): void {
     const st = this.state;
     if (!st || !this.world) return;
@@ -2441,26 +2441,28 @@ export class Game {
       });
     }
 
-    // 2) Every resource and block: three full stacks in its own Golden Chest.
-    const byId = new Map(st.structures.map((s) => [s.id, s]));
-    const chestPos = st.structures.filter((s) => isStorageChestType(s.type)).map((s) => ({ x: s.x, y: s.y, z: s.z }));
-    const missing: { item: string; stack: number }[] = [];
-    for (const item of resources) {
-      const def = ITEMS[item];
-      const stack = def.stack * 3;
-      const old = byId.get(`palace_${item}`);
-      if (old && (old.type === 'storage_chest' || old.type === GOLDEN_CHEST_TYPE)) {
-        if (old.type !== GOLDEN_CHEST_TYPE) {
-          const inst = this.structs.get(old.id);
-          if (inst) { inst.obj.removeFromParent(); this.structs.delete(old.id); }
-          old.type = GOLDEN_CHEST_TYPE;
-          this.spawnStructureRuntime(old);
-        }
-        old.stock = { [item]: stack };
-        old.timers ||= {};
-      } else missing.push({ item, stack });
+    // 2) Every resource and block: three full stacks each, all inside one Golden Chest.
+    const stock: Record<string, number> = {};
+    for (const item of resources) stock[item] = ITEMS[item].stack * 3;
+    const oldPalace = st.structures.filter((s) => s.id.startsWith('palace_') && isStorageChestType(s.type));
+    let chest: StructureData | null = oldPalace.find((s) => s.id === 'palace_gift') || oldPalace[0] || null;
+    for (const s of oldPalace) {
+      if (s === chest) continue;
+      const inst = this.structs.get(s.id);
+      if (inst) { inst.obj.removeFromParent(); this.structs.delete(s.id); }
+      const idx = st.structures.indexOf(s);
+      if (idx >= 0) st.structures.splice(idx, 1);
     }
-    if (missing.length) {
+    if (chest) {
+      if (chest.type !== GOLDEN_CHEST_TYPE) {
+        const inst = this.structs.get(chest.id);
+        if (inst) { inst.obj.removeFromParent(); this.structs.delete(chest.id); }
+        chest.type = GOLDEN_CHEST_TYPE;
+        this.spawnStructureRuntime(chest);
+      }
+      chest.stock = { ...stock };
+      chest.timers ||= {};
+    } else {
       const p = st.player;
       let anchor = { x: p.x, z: p.z };
       let bestD = Infinity;
@@ -2484,60 +2486,41 @@ export class Game {
         for (const s of st.structures) {
           if (Math.hypot(s.x - px, s.z - pz) < 1.15 && Math.abs(s.y - y) < 1.8) return null;
         }
-        for (const q of chestPos) {
-          if (Math.abs(q.x - px) < 2 && Math.abs(q.z - pz) < 2) return null;
-        }
         return y;
       };
-      const place = (cx: number, cz: number, y: number, item: string, stack: number): void => {
-        const data: StructureData = {
-          id: `palace_${item}`, type: GOLDEN_CHEST_TYPE, x: cx + 0.5, y, z: cz + 0.5, rot: 0,
-          baseId: this.assignBaseFor(cx + 0.5, cz + 0.5, y), stock: { [item]: stack }, timers: {},
-        };
-        st.structures.push(data);
-        this.spawnStructureRuntime(data);
-        chestPos.push({ x: data.x, y: data.y, z: data.z });
-        byId.set(data.id, data);
-      };
-      // Try neat grids on all four sides of the base (or the player) and keep the clearest side.
-      const cols = Math.ceil(Math.sqrt(missing.length));
-      const rows = Math.ceil(missing.length / cols);
-      const step = 2;
-      const width = (cols - 1) * step, depth = (rows - 1) * step;
-      const sides: [number, number][] = [
-        [bx + 4, bz - Math.floor(depth / 2)],
-        [bx - 4 - width, bz - Math.floor(depth / 2)],
-        [bx - Math.floor(width / 2), bz + 4],
-        [bx - Math.floor(width / 2), bz - 4 - depth],
-      ];
-      let bestCells: { cx: number; cz: number; y: number }[] = [];
-      for (const [x0, z0] of sides) {
-        const cells: { cx: number; cz: number; y: number }[] = [];
-        for (let r = 0; r < rows && cells.length < missing.length; r++) for (let c = 0; c < cols && cells.length < missing.length; c++) {
-          const cx = x0 + c * step, cz = z0 + r * step;
-          const y = spot(cx, cz);
-          if (y !== null) cells.push({ cx, cz, y });
-        }
-        if (cells.length > bestCells.length) bestCells = cells;
+      // Try the four sides of the base (or the player) first, then a ring scan.
+      let cell: { cx: number; cz: number; y: number } | null = null;
+      const sides: [number, number][] = [[bx + 4, bz], [bx - 4, bz], [bx, bz + 4], [bx, bz - 4]];
+      for (const [cx, cz] of sides) {
+        const y = spot(cx, cz);
+        if (y !== null) { cell = { cx, cz, y }; break; }
       }
-      let mi = 0;
-      for (const cell of bestCells) {
-        if (mi >= missing.length) break;
-        const m = missing[mi++];
-        place(cell.cx, cell.cz, cell.y, m.item, m.stack);
-      }
-      // Fallback ring scan for any resources left without a clear grid cell.
-      for (let ring = 2; mi < missing.length && ring <= 250; ring += step) {
-        for (let dx = -ring; dx <= ring && mi < missing.length; dx += step) {
-          for (let dz = -ring; dz <= ring && mi < missing.length; dz += step) {
+      for (let ring = 2; !cell && ring <= 250; ring += 2) {
+        for (let dx = -ring; !cell && dx <= ring; dx += 2) {
+          for (let dz = -ring; !cell && dz <= ring; dz += 2) {
             if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
             const cx = bx + dx, cz = bz + dz;
             const y = spot(cx, cz);
-            if (y === null) continue;
-            const m = missing[mi++];
-            place(cx, cz, y, m.item, m.stack);
+            if (y !== null) cell = { cx, cz, y };
           }
         }
+      }
+      for (let ring = 2; !cell && ring <= 250; ring++) {
+        for (let dx = -ring; !cell && dx <= ring; dx++) {
+          for (let dz = -ring; !cell && dz <= ring; dz++) {
+            if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+            const y = spot(bx + dx, bz + dz);
+            if (y !== null) cell = { cx: bx + dx, cz: bz + dz, y };
+          }
+        }
+      }
+      if (cell) {
+        const data: StructureData = {
+          id: 'palace_gift', type: GOLDEN_CHEST_TYPE, x: cell.cx + 0.5, y: cell.y, z: cell.cz + 0.5, rot: 0,
+          baseId: this.assignBaseFor(cell.cx + 0.5, cell.cz + 0.5, cell.y), stock: { ...stock }, timers: {},
+        };
+        st.structures.push(data);
+        this.spawnStructureRuntime(data);
       }
     }
 

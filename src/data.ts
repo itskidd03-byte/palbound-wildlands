@@ -569,7 +569,7 @@ export function isStorageChestType(type: string): boolean {
 }
 export const STRUCTURE_DEFS: Record<string, StructureDef> = {
   ...Object.fromEntries(STRUCTURE_LIST.map(s => [s.type, s])),
-  golden_chest: sdef(GOLDEN_CHEST_TYPE, 'Golden Chest', 'Storage', [W(6), { item: 'planks', count: 4 }], 'chest', '#c9982e', '#ffe680', 'A gleaming golden chest. Holds three full stacks of a resource placed by the Palace gift.', {}),
+  golden_chest: sdef(GOLDEN_CHEST_TYPE, 'Golden Chest', 'Storage', [W(6), { item: 'planks', count: 4 }], 'chest', '#c9982e', '#ffe680', 'A gleaming golden chest. Holds every resource and block placed by the Palace gift.', {}),
 };
 
 export const BUILD_CATEGORIES: string[] = ['All', 'Wood', 'Oak', 'Pine', 'Birch', 'Jungle', 'Darkwood', 'Ancient', 'Stone', 'Cobblestone', 'Smooth Stone', 'Stone Bricks', 'Concrete', 'Marble', 'Slate', 'Metal', 'Copper', 'Iron', 'Silver', 'Gold', 'Steel', 'Platinum', 'Pal Alloy', 'Advanced', 'Luxury', 'Glass', 'Brick', 'Earth', 'Buildings', 'Decoration', 'Production', 'Economy', 'Crew', 'Pal', 'Farming', 'Breeding', 'Automation', 'Power', 'Mining', 'Defense', 'Storage'];
