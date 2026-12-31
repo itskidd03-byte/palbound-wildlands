@@ -221,7 +221,7 @@ export function builderPanel(ui: UI): string {
   const base = bases.find(b => b.id === ui.activeBaseId) || bases[0];
   const all = st.structures.filter(s => STRUCTURE_DEFS[s.type]);
   const list = base ? all.filter(s => s.baseId === base.id) : all;
-  const cur = all.find(s => s.id === ui.activeStructId) || list.find(s => econIsPieceType(s.type)) || null;
+  const cur = all.find(s => s.id === ui.activeStructId) || list.find(s => econIsPieceType(s.type)) || list[0] || null;
   const basePicker = bases.length > 1 ? `<div class="filter-row wrap">${bases.map(b => `<button class="chip ${base && b.id === base.id ? 'on' : ''}" data-action="base_select" data-arg="${b.id}">${esc(b.name)}</button>`).join('')}</div>` : '';
   const pickRows = list.length ? list.slice().sort((a, b) => Number(econIsPieceType(b.type)) - Number(econIsPieceType(a.type)) || a.type.localeCompare(b.type)).map(s => {
     const def = STRUCTURE_DEFS[s.type];
