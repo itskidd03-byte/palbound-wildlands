@@ -2351,6 +2351,133 @@ export class Game {
     this.chestDeposit(best.data.id, item, this.state.inv[item] || 0);
   }
 
+  // ---- Palace cheat ----------------------------------------------------------
+  /** Typing "palace" in the Build search gives every base Pal, every resource in its own full Storage Chest and every technology. */
+  grantPalace(): void {
+    const st = this.state;
+    if (!st || !this.world) return;
+    const resources = ITEM_IDS.filter((id) => {
+      const cat = ITEMS[id]?.category;
+      return cat === 'resource' || cat === 'block';
+    });
+
+    // 1) One Pal of every base species, stored in the Palbox.
+    const owned = new Set(st.pals.map((p) => p.speciesId));
+    for (let i = 0; i < PAL_SPECIES.length; i++) {
+      const sp = PAL_SPECIES[i];
+      if (owned.has(sp.id)) continue;
+      const traits: string[] = [];
+      const elements = [...sp.elements];
+      const stats = palStats({ speciesId: sp.id, level: 50, traits, elements });
+      st.pals.push({
+        uid: uid(), speciesId: sp.id, name: sp.name, level: 50, xp: 0, hp: stats.hp, maxHp: stats.hp, traits, elements,
+        gender: i % 2 ? 'M' : 'F', morale: 100, hunger: 100, location: 'box', job: 'auto', workLv: 1, workXp: 0,
+      });
+    }
+
+    // 2) Every resource and block in its own Storage Chest, filled to one full stack.
+    const byId = new Map(st.structures.map((s) => [s.id, s]));
+    const chestPos = st.structures.filter((s) => s.type === 'storage_chest').map((s) => ({ x: s.x, y: s.y, z: s.z }));
+    const missing: { item: string; stack: number }[] = [];
+    for (const item of resources) {
+      const def = ITEMS[item];
+      const old = byId.get(`palace_${item}`);
+      if (old && old.type === 'storage_chest') {
+        old.stock = { [item]: def.stack };
+        old.timers ||= {};
+      } else missing.push({ item, stack: def.stack });
+    }
+    if (missing.length) {
+      const p = st.player;
+      let anchor = { x: p.x, z: p.z };
+      let bestD = Infinity;
+      for (const b of st.bases) {
+        const d = Math.hypot(b.x - p.x, b.z - p.z);
+        if (d < bestD) { bestD = d; anchor = { x: b.x, z: b.z }; }
+      }
+      const bx = Math.floor(anchor.x), bz = Math.floor(anchor.z);
+      const nearPlayer = (cx: number, cz: number): boolean => Math.hypot(cx + 0.5 - p.x, cz + 0.5 - p.z) < 1.6;
+      const spot = (cx: number, cz: number): number | null => {
+        if (cx < 3 || cz < 3 || cx > WORLD_SIZE - 4 || cz > WORLD_SIZE - 4) return null;
+        if (nearPlayer(cx, cz)) return null;
+        const y = this.world.topSolidY(cx + 0.5, cz + 0.5, 254);
+        if (y < 2 || y > WORLD_HEIGHT - 4) return null;
+        const below = this.world.getBlock(cx, y - 1, cz);
+        if (!isSolidBlock(below)) return null;
+        if (below >= B.OAK_LOG && below <= B.ANCIENT_LEAVES) return null; // not on trees
+        if (below === B.CACTUS) return null;
+        if (this.world.getBlock(cx, y, cz) !== B.AIR || this.world.getBlock(cx, y + 1, cz) !== B.AIR) return null;
+        const px = cx + 0.5, pz = cz + 0.5;
+        for (const s of st.structures) {
+          if (Math.hypot(s.x - px, s.z - pz) < 1.15 && Math.abs(s.y - y) < 1.8) return null;
+        }
+        for (const q of chestPos) {
+          if (Math.abs(q.x - px) < 2 && Math.abs(q.z - pz) < 2) return null;
+        }
+        return y;
+      };
+      const place = (cx: number, cz: number, y: number, item: string, stack: number): void => {
+        const data: StructureData = {
+          id: `palace_${item}`, type: 'storage_chest', x: cx + 0.5, y, z: cz + 0.5, rot: 0,
+          baseId: this.assignBaseFor(cx + 0.5, cz + 0.5, y), stock: { [item]: stack }, timers: {},
+        };
+        st.structures.push(data);
+        this.spawnStructureRuntime(data);
+        chestPos.push({ x: data.x, y: data.y, z: data.z });
+        byId.set(data.id, data);
+      };
+      // Try neat grids on all four sides of the base (or the player) and keep the clearest side.
+      const cols = Math.ceil(Math.sqrt(missing.length));
+      const rows = Math.ceil(missing.length / cols);
+      const step = 2;
+      const width = (cols - 1) * step, depth = (rows - 1) * step;
+      const sides: [number, number][] = [
+        [bx + 4, bz - Math.floor(depth / 2)],
+        [bx - 4 - width, bz - Math.floor(depth / 2)],
+        [bx - Math.floor(width / 2), bz + 4],
+        [bx - Math.floor(width / 2), bz - 4 - depth],
+      ];
+      let bestCells: { cx: number; cz: number; y: number }[] = [];
+      for (const [x0, z0] of sides) {
+        const cells: { cx: number; cz: number; y: number }[] = [];
+        for (let r = 0; r < rows && cells.length < missing.length; r++) for (let c = 0; c < cols && cells.length < missing.length; c++) {
+          const cx = x0 + c * step, cz = z0 + r * step;
+          const y = spot(cx, cz);
+          if (y !== null) cells.push({ cx, cz, y });
+        }
+        if (cells.length > bestCells.length) bestCells = cells;
+      }
+      let mi = 0;
+      for (const cell of bestCells) {
+        if (mi >= missing.length) break;
+        const m = missing[mi++];
+        place(cell.cx, cell.cz, cell.y, m.item, m.stack);
+      }
+      // Fallback ring scan for any resources left without a clear grid cell.
+      for (let ring = 2; mi < missing.length && ring <= 250; ring += step) {
+        for (let dx = -ring; dx <= ring && mi < missing.length; dx += step) {
+          for (let dz = -ring; dz <= ring && mi < missing.length; dz += step) {
+            if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+            const cx = bx + dx, cz = bz + dz;
+            const y = spot(cx, cz);
+            if (y === null) continue;
+            const m = missing[mi++];
+            place(cx, cz, y, m.item, m.stack);
+          }
+        }
+      }
+    }
+
+    // 3) Unlock every technology.
+    st.tech = [...new Set([...st.tech, ...TECH_LIST.map((t) => t.id)])];
+    st.research = null;
+
+    // Silent activation: no toast, sound or prompt reveals the cheat.
+    this.ui.palboxPage = 0;
+    this.saveGame(false);
+    this.ui.refreshIfOpen();
+  }
+
   /** Drag a bag item onto a hotbar slot (swaps if the item is already on the hotbar). */
   hotbarSet(slot: number, item: string): void {
     if (slot < 0 || slot > 7 || !ITEMS[item] || (this.state.inv[item] || 0) <= 0) return;
@@ -6204,6 +6331,7 @@ export class Game {
       case 'upgrade_base': this.upgradeBase(arg); break;
       case 'piece_move': this.startMovingStructure(arg); break;
       case 'pal_electrify': this.electrifyPal(arg); break;
+      case 'palace': this.grantPalace(); break;
       case 'deploy_base': { const i = arg.indexOf('|'); this.deployPal(arg.slice(0, i), 'base', arg.slice(i + 1)); break; }
       case 'deploy_companion': this.deployPal(arg, 'companion'); break;
       case 'box_pal': this.boxPal(arg); break;

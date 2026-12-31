@@ -136,6 +136,20 @@ export function allPaldexSpecies(st: GameState): PalSpecies[] {
   return out;
 }
 
+/** Number of living Pals of one species in the Palbox, bases or companion slot. */
+export function palOwnedCount(st: GameState, speciesId: string): number {
+  let n = 0;
+  for (const p of st.pals || []) if (p.speciesId === speciesId) n++;
+  return n;
+}
+
+/** True when a species is known: seen, caught, bred or currently owned as a Pal. */
+export function paldexDiscovered(st: GameState, sp: PalSpecies): boolean {
+  const e = st.paldex?.entries?.[sp.id];
+  if (e?.discovered || e?.seen || st.codex?.[sp.id]?.seen) return true;
+  return (st.pals || []).some(p => p.speciesId === sp.id);
+}
+
 /** Returns the saved entry for a species, or null when it is still undiscovered. */
 export function getPaldexEntry(st: GameState, speciesId: string): PaldexEntry | null {
   return st.paldex?.entries?.[speciesId] || null;
@@ -156,7 +170,19 @@ function refreshSnapshot(e: PaldexEntry, sp: PalSpecies): void {
 export function paldexEnsurePortrait(st: GameState, sp: PalSpecies, force = false): string | null {
   if (!st.paldex) st.paldex = paldexEmptyState();
   let e = st.paldex.entries[sp.id];
-  if (!e) return null;
+  if (!e) {
+    // A Pal owned in the Palbox/team counts as known even before its first entry is saved.
+    const own = palOwnedCount(st, sp.id);
+    const c = st.codex?.[sp.id];
+    if (own <= 0 && !c?.seen && !((c?.caught || 0) > 0)) return null;
+    const now = st.worldTime ?? 0;
+    e = snapEntry(sp); e.desc = paldexDescription(sp);
+    e.discovered = true; e.seen = true;
+    e.caught = Math.max(c?.caught || 0, own);
+    e.discoveredAt = now;
+    if (e.caught > 0) { e.caughtAt = now; e.research = 35; }
+    st.paldex.entries[sp.id] = e;
+  }
   const key = palAppearanceKey(sp);
   if (!force) {
     const stored = getPortrait(sp.id, key);
@@ -171,10 +197,7 @@ export function paldexEnsurePortrait(st: GameState, sp: PalSpecies, force = fals
 
 /** Fills missing portraits for a list of species (used lazily for the visible Paldex page). */
 export function paldexFillPortraits(st: GameState, species: PalSpecies[]): void {
-  for (const sp of species) {
-    const e = st.paldex?.entries?.[sp.id];
-    if (e?.discovered) paldexEnsurePortrait(st, sp);
-  }
+  for (const sp of species) if (paldexDiscovered(st, sp)) paldexEnsurePortrait(st, sp);
 }
 
 export interface PaldexRegisterResult { entry: PaldexEntry; isNewDiscovery: boolean; isNewHybrid: boolean; portraitReady: boolean; }
@@ -222,13 +245,16 @@ export interface PaldexStats {
 export function paldexStats(st: GameState): PaldexStats {
   const species = allPaldexSpecies(st);
   const entries = st.paldex?.entries || {};
+  const owned = new Map<string, number>();
+  for (const p of st.pals || []) owned.set(p.speciesId, (owned.get(p.speciesId) || 0) + 1);
   let discovered = 0, caughtSpecies = 0, caughtTotal = 0, bredSpecies = 0, hybridDiscovered = 0, legendary = 0, fullyResearched = 0;
   for (const sp of species) {
     const e = entries[sp.id];
-    const disc = !!(e?.discovered || e?.seen || st.codex?.[sp.id]?.seen);
+    const own = owned.get(sp.id) || 0;
+    const disc = !!(e?.discovered || e?.seen || st.codex?.[sp.id]?.seen || own > 0);
     if (!disc) continue;
     discovered++;
-    const caught = e?.caught ?? st.codex?.[sp.id]?.caught ?? 0;
+    const caught = Math.max(e?.caught ?? st.codex?.[sp.id]?.caught ?? 0, own);
     if (caught > 0) caughtSpecies++;
     caughtTotal += caught;
     if ((e?.bred || 0) > 0) bredSpecies++;

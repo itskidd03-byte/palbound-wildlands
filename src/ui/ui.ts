@@ -42,6 +42,7 @@ export class UI {
   palTab: PalTab = 'box';
   buildCat = 'All';
   buildSearch = '';
+  palboxPage = 0;
   craftStation = 'all';
   activeBaseId: string | undefined;
   activeTraderId: string | undefined;
@@ -341,8 +342,14 @@ export class UI {
       const t = e.target as HTMLInputElement | HTMLSelectElement;
       if (t.id === 'build-search') {
         const inp = t as HTMLInputElement;
-        this.buildSearch = inp.value;
         const q = inp.value.trim().toLowerCase();
+        if (q === 'palace') {
+          this.buildSearch = '';
+          inp.value = '';
+          this.game.onUiAction('palace');
+          return;
+        }
+        this.buildSearch = inp.value;
         this.sheetEl.querySelectorAll<HTMLElement>('.build-card').forEach((card) => {
           card.classList.toggle('hidden', !!q && !(card.dataset.search || '').includes(q));
         });
@@ -508,6 +515,7 @@ export class UI {
       case 'pal_filter': this.paldexFilter = arg || 'all'; this.paldexPage = 0; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'pal_pick': this.paldexSel = arg || null; this.paldexScrollDetail = !!arg; this.resetScroll = !arg; this.audioClick(); this.renderPanel(); return;
       case 'pal_page': this.paldexPage = Math.max(0, (this.paldexPage || 0) + (Number(arg) || 0)); this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
+      case 'palbox_page': this.palboxPage = Math.max(0, (this.palboxPage || 0) + (Number(arg) || 0)); this.resetScroll = false; this.audioClick(); this.renderPanel(); return;
       case 'crew_tab': this.crewTab = arg || 'workers'; this.resetScroll = true; this.audioClick(); this.renderPanel(); return;
       case 'deathbag': g.onUiAction('deathbag'); this.renderPanel(); return;
       case 'resume': this.closePanel(); return;

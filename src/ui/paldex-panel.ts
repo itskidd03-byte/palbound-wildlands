@@ -5,7 +5,7 @@ import {
 import { PAL_BY_ID, PAL_RARITY, PAL_RARITY_COLORS, TRAIT_BY_ID, palPalette, type PalSpecies } from '../paldata';
 import {
   allPaldexSpecies, getPaldexEntry, paldexEnsurePortrait, paldexFillPortraits, paldexStats, paldexStatusLabel,
-  paldexIsLegendary, paldexMountText, paldexHabitatText, paldexCombatRole, paldexParentNames, paldexOffspring,
+  paldexIsLegendary, paldexMountText, paldexHabitatText, paldexCombatRole, paldexParentNames, paldexOffspring, paldexDiscovered, palOwnedCount,
   ELEMENT_GLYPH, ELEMENT_STRONG, ELEMENT_WEAK, paldexDescription,
 } from '../paldex';
 import { MUTATION_BY_ID } from '../genetics';
@@ -43,8 +43,7 @@ function statBar(pct: number, cls = ''): string {
   return `<i class="mini-bar ${cls}"><b style="width:${Math.max(0, Math.min(100, Math.round(pct)))}%"></b></i>`;
 }
 function isDisc(st: any, sp: PalSpecies): boolean {
-  const e = st.paldex?.entries?.[sp.id];
-  return !!(e?.discovered || e?.seen || st.codex?.[sp.id]?.seen);
+  return paldexDiscovered(st, sp);
 }
 
 function progressHeader(ui: UI): string {
@@ -84,7 +83,7 @@ function progressHeader(ui: UI): string {
 
 function detailHtml(ui: UI, sp: PalSpecies): string {
   const g = ui.game, st = g.state;
-  const e = getPaldexEntry(st, sp.id);
+  let e = getPaldexEntry(st, sp.id);
   const disc = isDisc(st, sp);
   if (!disc) {
     return `<div class="paldex-detail unknown">
@@ -99,6 +98,7 @@ function detailHtml(ui: UI, sp: PalSpecies): string {
     </div>`;
   }
   const portrait = paldexEnsurePortrait(st, sp) || e?.portrait || '';
+  e = getPaldexEntry(st, sp.id);
   const status = paldexStatusLabel(e);
   const combatRole = e?.combatRole || paldexCombatRole(sp);
   const strong = [...new Set<Element>(sp.elements.flatMap(el => ELEMENT_STRONG[el] || []))];
@@ -201,7 +201,7 @@ export function paldexPanel(ui: UI): string {
   const list = all.filter(sp => {
     const e = entries[sp.id];
     const disc = isDisc(st, sp);
-    const caught = e?.caught || st.codex?.[sp.id]?.caught || 0;
+    const caught = Math.max(e?.caught || st.codex?.[sp.id]?.caught || 0, palOwnedCount(st, sp.id));
     const bred = e?.bred || 0;
     if (filter === 'caught' && !(caught > 0)) return false;
     if (filter === 'bred' && !(bred > 0)) return false;
@@ -231,7 +231,7 @@ export function paldexPanel(ui: UI): string {
   const cards = pageList.map(sp => {
     const e = entries[sp.id];
     const disc = isDisc(st, sp);
-    const caught = e?.caught || st.codex?.[sp.id]?.caught || 0;
+    const caught = Math.max(e?.caught || st.codex?.[sp.id]?.caught || 0, palOwnedCount(st, sp.id));
     const bred = e?.bred || 0;
     const portrait = disc ? (e?.portrait || '') : '';
     const badges = disc ? [

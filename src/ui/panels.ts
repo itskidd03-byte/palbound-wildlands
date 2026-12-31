@@ -340,7 +340,14 @@ function palboxTab(ui: UI): string {
   const head = `<div class="stat-strip"><span><b>${state.pals.length}</b> Captured</span><span><b>${nBox}</b> In Palbox</span><span><b>${nBase}</b> Working</span><span><b>${nComp}/1</b> Companion</span><span><b>${ds.caughtSpecies}/${ds.totalKnown}</b> Species caught</span><span><b>${ds.hybridTotal}</b> Hybrids registered</span></div>`;
   const hint = `<div class="note">Deploy one Pal as your <b>companion</b> to fight at your side. Deploy others to a <b>base</b> and they will walk to farms and stations inside the territory and work there. Pals level up at a Training Dummy. Heal fainted Pals with <b>Medicine</b>. <button class="btn tiny cyan" data-panel="paldex">Open Paldex Encyclopedia (X)</button> <small class="muted">${ds.discovered}/${ds.totalKnown} species discovered · ${ds.completion.toFixed(1)}% complete</small></div>`;
   if (!pals.length) return head + hint + `<div class="empty">No Pals yet. Weaken a wild Pal, then throw a Pal Sphere at it (C on desktop, BALL on touch).</div>`;
-  return head + hint + `<div class="pal-grid">${pals.map(p => palCard(ui, p)).join('')}</div>`;
+  // Page the roster so huge collections (for example after the Palace cheat) stay quick to render.
+  const per = 30;
+  const pages = Math.max(1, Math.ceil(pals.length / per));
+  const page = Math.max(0, Math.min(pages - 1, ui.palboxPage || 0));
+  ui.palboxPage = page;
+  const shown = pals.slice(page * per, page * per + per);
+  const pager = pages > 1 ? `<div class="bag-pager"><button class="btn tiny" data-action="palbox_page" data-arg="-1" ${page <= 0 ? 'disabled' : ''}>◀ Prev</button><span>Page ${page + 1} of ${pages} · Pals ${page * per + 1}–${Math.min(pals.length, page * per + per)} of ${pals.length}</span><button class="btn tiny" data-action="palbox_page" data-arg="1" ${page >= pages - 1 ? 'disabled' : ''}>Next ▶</button></div>` : '';
+  return head + hint + `<div class="pal-grid">${shown.map(p => palCard(ui, p)).join('')}</div>${pager}`;
 }
 
 function structIcon(data: StructureData): string {
