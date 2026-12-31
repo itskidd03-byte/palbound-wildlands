@@ -231,7 +231,7 @@ export function builderPanel(ui: UI): string {
   const def = STRUCTURE_DEFS[cur.type];
   const info = econUpgradeInfo(g, cur.id);
   const upHtml = info && info.target
-    ? `<div class="upgrade-box"><div><b>Upgrade to ${esc(info.name)}</b><small>Keeps the building in place — no need to rebuild. Costs are paid from your bag.</small><div class="cost-row">${costRow(info.cost, st.inv)}</div></div><button class="btn small ${info.ok ? 'primary' : 'ghost'}" data-action="piece_upgrade" data-arg="${cur.id}" ${info.ok ? '' : 'disabled'}>${info.ok ? 'Upgrade' : `Needs ${esc(econCostText(info.missing))}`}</button></div>`
+    ? `<div class="upgrade-box"><div><b>Upgrade to ${esc(info.name)}</b><small>Keeps the building in place — no need to rebuild. Costs are paid from your bag and storage chests.</small><div class="cost-row">${costRow(info.cost, g.buildStock())}</div></div><button class="btn small ${info.ok ? 'primary' : 'ghost'}" data-action="piece_upgrade" data-arg="${cur.id}" ${info.ok ? '' : 'disabled'}>${info.ok ? 'Upgrade' : `Needs ${esc(econCostText(info.missing))}`}</button></div>`
     : `<div class="upgrade-box maxed"><b>${esc(def?.name || cur.type)}</b><small>${econIsPieceType(cur.type) ? 'Highest upgrade tier reached.' : 'Stations and facilities cannot be upgraded into another tier.'}</small></div>`;
   const refundPct = 75;
   const canMove = cur.type !== 'palbox' && cur.type !== 'loot_cache';

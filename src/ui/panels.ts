@@ -230,18 +230,18 @@ function craftTab(ui: UI): string {
 // Build menu
 // ---------------------------------------------------------------------------
 function buildPanel(ui: UI): string {
-  const g = ui.game, inv = g.state.inv;
+  const g = ui.game, stock = g.buildStock();
   const q = ui.buildSearch.trim().toLowerCase();
   const entries = BUILD_ENTRIES.filter(e => (ui.buildCat === 'All' || e.cat === ui.buildCat) && (!q || e.name.toLowerCase().includes(q) || e.desc.toLowerCase().includes(q) || e.cat.toLowerCase().includes(q)));
   const chips = BUILD_CATEGORIES.map(c => `<button class="chip ${ui.buildCat === c ? 'on' : ''}" data-action="build_cat" data-arg="${c}">${c}</button>`).join('');
   const cards = entries.map(e => {
     const lock = e.kind === 'structure' ? structureTechLock(g.state, e.id) : null;
-    const afford = parseCost(e.cost, inv).ok;
+    const afford = parseCost(e.cost, stock).ok;
     const ok = afford && !lock;
     return `<div class="build-card ${ok ? '' : 'off'}" data-search="${esc((e.name + ' ' + e.desc + ' ' + e.cat).toLowerCase())}">
       <div class="build-top"><span class="build-ico">${icon(e.shape, e.c1, e.c2)}</span><div><b>${esc(e.name)}</b><small>${esc(e.cat)} · ${e.kind === 'structure' ? 'Structure' : 'Block'}${lock ? ` · 🔒 ${esc(lock.name)} tech` : ''}</small></div></div>
       <p>${esc(e.desc)}</p>
-      <div class="cost-row">${costChips(e.cost, inv, true)}</div>
+      <div class="cost-row">${costChips(e.cost, stock, true)}</div>
       <button class="btn small ${ok ? 'primary' : 'ghost'}" data-action="build_pick" data-arg="${e.kind}:${e.id}" ${ok ? '' : 'disabled'} title="${lock ? `Research ${esc(lock.name)} in the TECH panel (T)` : afford ? '' : 'Missing materials'}">${lock ? `Tech: ${esc(lock.name)}` : afford ? 'Place' : 'Missing materials'}</button>
     </div>`;
   }).join('');
@@ -249,7 +249,7 @@ function buildPanel(ui: UI): string {
       <input id="build-search" class="search" type="search" placeholder="Search blocks and structures…" value="${esc(ui.buildSearch)}" autocomplete="off" />
       <div class="filter-row wrap">${chips}</div>
     </div>
-    <div class="build-note"><b>${entries.length}</b> entries · Structures placed inside a Palbox territory are automated by your working Pals and recruited humans. Blocks snap to the grid and obey support rules. <button class="btn tiny cyan" data-action="open_builder">Manage / upgrade buildings</button></div>
+    <div class="build-note"><b>${entries.length}</b> entries · Build costs use materials in your bag and storage chests. Structures placed inside a Palbox territory are automated by your working Pals and recruited humans. Blocks snap to the grid and obey support rules. <button class="btn tiny cyan" data-action="open_builder">Manage / upgrade buildings</button></div>
     <div class="build-grid" id="build-grid">${cards || '<div class="empty">Nothing matches that search.</div>'}</div>`;
 }
 

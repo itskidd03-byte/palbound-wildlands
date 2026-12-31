@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   B, BLOCKS, ITEMS, ITEM_IDS, RECIPES, RECIPE_MAP, BUILD_ENTRIES, STRUCTURE_DEFS, STRUCTURE_LIST, BIOMES, BIOME_BY_KEY,
-  ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES, BASE_LEVELS, baseLevelDef, parseCost, payFromMap, itemName, isSolidBlock,
+  ELEMENT_COLORS, ELEMENT_NAMES, JOB_NAMES, BASE_LEVELS, baseLevelDef, parseCost, payFromMap, consumeLogs, itemName, isSolidBlock,
   DAY_LENGTH, SEA_LEVEL, WORLD_SIZE, WORLD_HEIGHT, SAVE_KEY, QUALITY_SETTINGS, OBJECTIVES, TOOL_TIER_NAMES,
   BAG_TIERS, bagTierDef, bagSlotsTotal, repairCostFor, itemRarity, nextToolId, toolUpgradeCost, toolSalvageItems,
   GOLDEN_CHEST_TYPE, isStorageChestType,
@@ -687,6 +687,59 @@ export class Game {
   }
 
   countAffordable(cost: Cost[]): boolean { return parseCost(cost, this.state.inv).ok; }
+
+  /** Materials for building: bag plus every storage chest (Storage Chest, Golden Chest, chest pieces). */
+  buildStock(): Record<string, number> {
+    const stock: Record<string, number> = { ...this.state.inv };
+    for (const s of this.state.structures) {
+      if (!isStorageChestType(s.type) || !s.stock) continue;
+      for (const [id, n] of Object.entries(s.stock)) {
+        if ((n || 0) > 0) stock[id] = (stock[id] || 0) + n;
+      }
+    }
+    return stock;
+  }
+
+  /** True when the pack plus storage chests can pay a build cost. */
+  canAffordBuild(cost: Cost[]): boolean {
+    return parseCost(cost, this.buildStock()).ok;
+  }
+
+  /** Pay a build cost from the pack first, then from storage chests. */
+  payBuildCost(cost: Cost[]): boolean {
+    if (!this.canAffordBuild(cost)) return false;
+    const st = this.state;
+    for (const c of cost) {
+      let left = c.count;
+      if (c.item === 'anywood') {
+        left -= consumeLogs(st.inv, left);
+        for (const s of st.structures) {
+          if (left <= 0) break;
+          if (!isStorageChestType(s.type) || !s.stock) continue;
+          left -= consumeLogs(s.stock, left);
+        }
+      } else {
+        const takeBag = Math.min(left, st.inv[c.item] || 0);
+        if (takeBag > 0) {
+          st.inv[c.item] = (st.inv[c.item] || 0) - takeBag;
+          if (st.inv[c.item] <= 0) delete st.inv[c.item];
+          left -= takeBag;
+        }
+        for (const s of st.structures) {
+          if (left <= 0) break;
+          if (!isStorageChestType(s.type) || !s.stock) continue;
+          const have = s.stock[c.item] || 0;
+          if (have <= 0) continue;
+          const take = Math.min(left, have);
+          s.stock[c.item] = have - take;
+          if (s.stock[c.item] <= 0) delete s.stock[c.item];
+          left -= take;
+        }
+      }
+      if (left > 0) return false;
+    }
+    return true;
+  }
 
   private updateCrafting(dt: number): void {
     if (!this.crafting) return;
@@ -1492,7 +1545,7 @@ export class Game {
     }
     let label = '';
     if (this.placing) {
-      const afford = parseCost(this.placing.entry.cost, this.state.inv).ok;
+      const afford = this.canAffordBuild(this.placing.entry.cost);
       label = `${this.placing.entry.name} — ${!afford ? 'Missing materials' : this.placing.valid ? 'Ready to place' : 'Cannot place here'}`;
     } else if (this.aimMob) {
       const m = this.aimMob;
@@ -1839,7 +1892,7 @@ export class Game {
     const hit = this.aimHit;
     if (!hit) { pl.ghost.visible = false; pl.valid = false; return; }
     const p = this.state.player;
-    const afford = parseCost(pl.entry.cost, this.state.inv).ok;
+    const afford = this.canAffordBuild(pl.entry.cost);
     let valid = pl.movingId ? true : afford;
     if (pl.kind === 'block') {
       const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
@@ -1905,7 +1958,7 @@ export class Game {
     const pl = this.placing;
     if (!pl || !pl.valid) { if (pl) { this.audio.error(); this.throttledToast(isMineType(pl.id) && pl.kind === 'structure' ? 'Resource mines need flat ground inside a Palbox territory and, for ore mines, a matching deposit within 7 blocks.' : 'Cannot place there. Check ground, distance and materials.', 'placefail'); } return; }
     if (pl.movingId) { this.finishMovingStructure(pl); return; }
-    if (!payFromMap(pl.entry.cost, this.state.inv)) { this.throttledToast('Missing materials.', 'placefail'); return; }
+    if (!this.payBuildCost(pl.entry.cost)) { this.throttledToast('Missing materials.', 'placefail'); return; }
     this.syncHotbarEmpty();
     if (pl.kind === 'block') {
       this.placeBlockAt(Number(pl.id), pl.tx, pl.ty, pl.tz, null);
@@ -1957,7 +2010,7 @@ export class Game {
   /** Direct block placement from the hotbar or from the ghost preview. */
   placeBlockAt(blockId: number, tx: number, ty: number, tz: number, cost: Cost[] | null): boolean {
     if (!this.canPlaceBlockAt(tx, ty, tz)) { this.throttledToast('Cannot place there.', 'placefail'); return false; }
-    if (cost && !payFromMap(cost, this.state.inv)) { this.throttledToast('Missing materials.', 'placefail'); return false; }
+    if (cost && !this.payBuildCost(cost)) { this.throttledToast('Missing materials.', 'placefail'); return false; }
     this.world.setBlock(tx, ty, tz, blockId, true);
     this.world.flushDirty();
     this.placedKeys.add(`${tx},${ty},${tz}`);
@@ -6351,8 +6404,7 @@ export class Game {
         const kind = arg.slice(0, i) as 'block' | 'structure', id = arg.slice(i + 1);
         const entry = BUILD_ENTRIES.find(e => e.kind === kind && e.id === id);
         if (!entry) return;
-        const check = parseCost(entry.cost, this.state.inv);
-        if (!check.ok) { this.throttledToast(`Missing materials for ${entry.name}.`, 'buildcost'); this.audio.error(); return; }
+        if (!this.canAffordBuild(entry.cost)) { this.throttledToast(`Missing materials for ${entry.name}.`, 'buildcost'); this.audio.error(); return; }
         this.ui.closePanel();
         this.startPlacing(kind, id);
         break;
@@ -6461,7 +6513,7 @@ export class Game {
       if (adef?.food || adef?.armor || active === 'recruit_net' || active === 'master_net' || (active && active.startsWith('jewel_'))) {
         out.showUse = true; out.useLabel = adef?.food ? 'EAT' : 'USE';
       }
-      if (adef?.placeBlock !== undefined && this.aimHit) out.showPlace = true;
+      if (adef?.placeBlock !== undefined) out.showPlace = true;
     }
     out.showBall = Object.entries(this.state.inv).some(([id, n]) => (n || 0) > 0 && (ITEMS[id]?.sphere || id === 'recruit_net' || id === 'master_net'));
     if (this.mount) { out.showRide = true; out.rideLabel = 'OFF'; }

@@ -774,7 +774,7 @@ export function econUpgradeInfo(g: Any, structId: string): { target: string | nu
   const target = econUpgradeTarget(s.data.type);
   if (!target) return { target: null, name: '', cost: [], ok: false, missing: [] };
   const cost = STRUCTURE_COSTS[target] || STRUCTURE_DEFS[target]?.cost || [];
-  const check = parseCost(cost, g.state.inv);
+  const check = parseCost(cost, g.buildStock());
   return { target, name: STRUCTURE_DEFS[target]?.name || target, cost, ok: check.ok, missing: check.missing };
 }
 function refreshStructure(g: Any, s: Any): void {
@@ -789,7 +789,7 @@ export function econUpgrade(g: Any, structId: string): void {
   if (!info) return;
   if (!info.target) { g.throttledToast(`${STRUCTURE_DEFS[s.data.type]?.name || 'This structure'} is already at its highest upgrade tier.`, 'upmax'); return; }
   if (!info.ok) { g.throttledToast(`Upgrade needs ${econCostText(info.cost)}.`, 'upcost'); g.audio.error(); return; }
-  payFromMap(info.cost, g.state.inv);
+  g.payBuildCost(info.cost);
   const oldName = STRUCTURE_DEFS[s.data.type]?.name || s.data.type;
   s.data.type = info.target;
   if (econIsChestType(info.target) || info.target === 'market_stall' || info.target === 'trade_post') { s.data.stock ||= {}; s.data.timers ||= {}; }

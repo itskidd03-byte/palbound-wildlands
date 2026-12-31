@@ -1191,7 +1191,7 @@ export class UI {
     // ---- placing bar ----
     if (g.placing) {
       const pl = g.placing;
-      const afford = parseCost(pl.entry.cost, g.state.inv).ok;
+      const afford = g.canAffordBuild(pl.entry.cost);
       const sig = `${pl.entry.kind}:${pl.entry.id}|${pl.rot}|${pl.valid}|${afford}|${this.touch}`;
       if (sig !== this.placingSig) {
         this.placingSig = sig;
