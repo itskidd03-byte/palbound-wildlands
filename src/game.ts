@@ -2386,7 +2386,11 @@ export class Game {
       if ((s.data.stock[k] || 0) > 0) full = true;
     }
     if (got.length) { this.audio.pickup(); this.ui.pickup(got.join(' · '), rarity); }
-    if (full) this.throttledToast('Bag stacks are full for some chest items. They stay in the chest.', 'lootfull', 1800, 'info');
+    if (full) {
+      const capW = sCarryCap(this.state);
+      const heavy = Number.isFinite(capW) && inventoryWeight(this.state.inv) >= capW - 0.01;
+      this.throttledToast(heavy ? 'Too heavy to take more. Drop items or lower the Carry Weight setting, then take the rest.' : 'Bag stacks are full for some chest items. They stay in the chest.', 'lootfull', 2200, 'info');
+    }
     if (all && !Object.keys(s.data.stock).length) this.ui.toast('Chest emptied.', 'good');
     this.ui.refreshIfOpen();
     this.saveGame(false);
@@ -2524,13 +2528,15 @@ export class Game {
       }
     }
 
-    // 3) Every saddle in the bag and 90 extra bag slots.
+    // 3) Every saddle in the bag, 90 extra bag slots and unlimited carry so the Golden Chest gift can be taken freely.
     for (const sd of SADDLES) {
       if (!ITEMS[sd.item]) continue;
       if ((st.inv[sd.item] || 0) < 1) st.inv[sd.item] = 1;
       this.markSeen(sd.item);
     }
     st.bagBonus = 90;
+    st.settings.world ||= defaultWorldSettings('balanced');
+    st.settings.world.values.carryWeight = 0;
 
     // 4) Unlock every technology.
     st.tech = [...new Set([...st.tech, ...TECH_LIST.map((t) => t.id)])];
