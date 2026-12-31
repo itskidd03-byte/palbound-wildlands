@@ -1899,6 +1899,35 @@ export class Game {
       pl.tx = tx; pl.ty = ty; pl.tz = tz; pl.px = tx; pl.pz = tz;
       pl.ghost.position.set(tx + 0.5, ty + 0.5, tz + 0.5);
       valid = valid && this.canPlaceBlockAt(tx, ty, tz);
+    } else if (ECON.econIsPieceType(pl.id)) {
+      // Building pieces (walls, windows, doors, floors, roofs, furniture...) snap to the block grid:
+      // on top of the block you aim at, under it, or in the cell beside the face you aim at.
+      let bx: number, by: number, bz: number;
+      if (hit.ny === 1) { bx = hit.x; by = hit.y + 1; bz = hit.z; }
+      else if (hit.ny === -1) { bx = hit.x; by = hit.y - 1; bz = hit.z; }
+      else { bx = hit.x + hit.nx; by = hit.y; bz = hit.z + hit.nz; }
+      const ax = bx + 0.5, az = bz + 0.5;
+      if (bx < 1 || bz < 1 || bx >= WORLD_SIZE - 1 || bz >= WORLD_SIZE - 1 || by < 1 || by >= WORLD_HEIGHT - 3) valid = false;
+      // Stack upward over building pieces already in this column; blocks and other structures block the spot.
+      for (let step = 0; step < 8; step++) {
+        if (!this.isBlockFree(bx, by, bz) || !this.isBlockFree(bx, by + 1, bz)) { valid = false; break; }
+        let blocked = false, pieceHere = false;
+        for (const s of this.structs.values()) {
+          if (s.data.type === 'loot_cache' || s.data.id === pl.movingId) continue;
+          if (Math.hypot(s.data.x - ax, s.data.z - az) >= 0.75) continue;
+          if (ECON.econIsPieceType(s.data.type)) { if (Math.abs(s.data.y - by) < 0.75) { pieceHere = true; break; } }
+          else if (Math.abs(s.data.y - by) < 1.8) { blocked = true; break; }
+        }
+        if (blocked) { valid = false; break; }
+        if (!pieceHere) break;
+        by += 1;
+        if (by >= WORLD_HEIGHT - 3) { valid = false; break; }
+      }
+      if (this.playerOccupiesCell(bx, by, bz) || this.playerOccupiesCell(bx, by + 1, bz)) valid = false;
+      if (Math.hypot(ax - p.x, by + 0.5 - (p.y + 1), az - p.z) > 7.5) valid = false;
+      pl.tx = ax; pl.ty = by; pl.tz = az; pl.px = ax; pl.pz = az;
+      pl.ghost.position.set(ax, by, az);
+      pl.ghost.rotation.y = pl.rot * Math.PI / 2;
     } else {
       let ax = hit.x + 0.5, az = hit.z + 0.5;
       if (hit.nx !== 0) ax += hit.nx * 0.75;
